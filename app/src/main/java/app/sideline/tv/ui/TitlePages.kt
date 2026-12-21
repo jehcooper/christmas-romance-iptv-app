@@ -331,7 +331,7 @@ private fun TitlePage(page: Page.Title) {
                             if (id != null && !isTv) {
                                 val kind = if (app.sideline.tv.data.Cheesy.kindsOf(id).contains(app.sideline.tv.data.Cheesy.Kind.CHRISTMAS) || app.sideline.tv.data.Cheesy.kindsOf(id).isEmpty())
                                     app.sideline.tv.data.Cheesy.Kind.CHRISTMAS else app.sideline.tv.data.Cheesy.Kind.ROMANCE
-                                if (traktToken.isBlank()) Chip("Ratings: connect Trakt in Settings", false, onClick = { traktHint = "Ask Burge to connect Trakt in Settings → Trakt." }, modifier = fm("trakt"))
+                                if (traktToken.isBlank()) Chip("Ratings: connect Trakt in Settings", false, onClick = { traktHint = "Trakt is connected in Settings → Trakt." }, modifier = fm("trakt"))
                                 else {
                                     val n = app.sideline.tv.data.CheesyWatch.ornaments(ratings[Trakt.syncKey(false, id)])
                                     Chip(if (n > 0) "Your rating  " + ratingText(kind, n) else "☆  Rate it", n > 0, onClick = { rating = true }, modifier = fm("trakt"))

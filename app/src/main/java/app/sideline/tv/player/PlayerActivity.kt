@@ -1038,6 +1038,8 @@ class PlayerActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (::player.isInitialized) player.play()
+        // Carry on counting live viewing after a pause (the Home button re-tunes in onStart instead).
+        if (live && !catchUp) current?.let { try { app.sideline.tv.data.CheesyWatch.onTune(it) } catch (_: Exception) {} }
     }
 
     /** Left the app (Home button) while on live TV: let go of the provider connection; tune again on return. */

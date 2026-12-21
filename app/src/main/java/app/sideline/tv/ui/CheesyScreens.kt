@@ -151,7 +151,7 @@ fun CheesyHome(look: Look) {
                 }
             }
             if (!app.sideline.tv.data.Tmdb.configured) item(key = "nokey") {
-                CheesyMessage(look, "Almost ready", "This needs a TMDB key to know which movies are ${look.name.lowercase()} movies. Ask Burge to add one in Settings.")
+                CheesyMessage(look, "Almost ready", "This needs a TMDB key to know which movies are ${look.name.lowercase()} movies. It's added in Settings → Movie & series info.")
             } else if (films.isEmpty() && onNow.isEmpty() && next.isEmpty()) item(key = "empty") {
                 CheesyMessage(look, if (status.progress != null || status.dbChristmas == 0) "Getting everything ready…" else "Nothing here yet",
                     if (status.progress != null || status.dbChristmas == 0)
@@ -255,7 +255,7 @@ fun CheesyMine(look: Look) {
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) { Header(look, "My $word Movies", "Everything you've watched, with your ratings") }
                 if (token.isBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
-                    CheesyMessage(look, "Not connected yet", "Your watched list and ratings are kept on Trakt. Ask Burge to connect Trakt in Settings.")
+                    CheesyMessage(look, "Not connected yet", "Your watched list and ratings are kept on Trakt. Trakt is connected in Settings → Trakt.")
                 }
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(look.red.copy(alpha = 0.85f))

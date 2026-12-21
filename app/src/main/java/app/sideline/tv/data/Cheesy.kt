@@ -155,10 +155,13 @@ object Cheesy {
     fun start() {
         scope.launch {
             loadDb()
+            match()
             if (films.isEmpty() || System.currentTimeMillis() - builtAt > 14L * 24 * 3600_000) {
                 delay(15_000)   // let the library load first
                 build()
             }
+            // A TMDB key added later (first setup): build the list as soon as it's there.
+            app.sideline.tv.SidelineApp.prefs.tmdbKey.collect { k -> if (k.isNotBlank() && films.isEmpty()) { delay(3_000); build() } }
         }
         // Re-match whenever the library, the channels or the TV guide change.
         scope.launch {
