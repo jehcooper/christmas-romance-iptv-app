@@ -449,8 +449,6 @@ class PlayerActivity : ComponentActivity() {
 
 
 
- ||
-        Regex("(2nd|3rd|4th|Q[234]|Half|OT|[5-9]th|Top [2-9]|Bot [1-9]|\\d{2}')").containsMatchIn(g.detail)
 
 
     @Composable
