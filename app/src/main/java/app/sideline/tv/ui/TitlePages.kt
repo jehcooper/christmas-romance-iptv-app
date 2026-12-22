@@ -122,7 +122,7 @@ fun TitlePoster(t: Discover.Title, index: Discover.Index?, modifier: Modifier = 
     PosterCard(
         t.title, t.poster,
         onClick = { Pages.open(Page.Title(t, m, sr)) },
-        onMenu = { TitleOptions.show(OptTarget(movie = m, series = sr, tmdb = t)) },
+        onMenu = { (app.sideline.tv.data.Cheesy.film(t.tmdbId) ?: app.sideline.tv.data.Cheesy.libFilm(t.tmdbId)?.film)?.let { askHide(it) } },
         modifier = modifier,
         badge = when { inLib -> "▶"; air != null -> if (air.isNow) "ON TV NOW" else "TV " + dayTimeIfNotToday(air.item.start * 1000); else -> null },
         badgeColor = C.Live, badgeTextColor = Color.White,

@@ -307,7 +307,7 @@ private fun LoadingDialog() {
                     Spacer(Modifier.width(14.dp))
                     Text("Getting Cheesy Movies ready", color = C.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 }
-                Text("Downloading your channels, movies and series. The first time can take a minute; after that the app opens instantly " +
+                Text("Downloading your channels and movies. The first time can take a minute; after that the app opens instantly " +
                     "from a saved copy and updates in the background.", color = C.Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp, bottom = 14.dp))
                 steps.forEach { st ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 5.dp)) {

@@ -109,8 +109,8 @@ fun SettingsScreen() {
             Column {
                 SectionTitle("Phone remote")
                 val addr = app.sideline.tv.data.PhoneRemote.address
-                Text("Search your movies, series and channels from your phone — by voice too, with the microphone on your phone's keyboard — " +
-                    "and press \"Play on TV\". Also where you upload profile pictures. The first time, the TV shows a 4-digit code to type on the phone.",
+                Text("Search the Christmas and Romance movies from your phone — by voice too, with the microphone on your phone's keyboard — " +
+                    "and press \"Play on TV\". The first time, the TV shows a 4-digit code to type on the phone.",
                     color = C.Muted, fontSize = 14.sp)
                 Spacer(Modifier.height(10.dp))
                 if (addr == null) Text("The stick doesn't seem to be on a network.", color = C.Gold, fontSize = 14.sp)
@@ -142,7 +142,7 @@ fun SettingsScreen() {
                         FocusCard(onClick = { editing = a }, modifier = Modifier.width(300.dp).heightIn(min = 136.dp)) { _ ->
                             Column(Modifier.padding(16.dp)) {
                                 Text(a.name, color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                                Text(listOfNotNull(if (a.useLive) "Live channels" else null, if (a.useVod) "Movies & series" else null).joinToString(" + "),
+                                Text(listOfNotNull(if (a.useLive) "Live channels" else null, if (a.useVod) "Movies" else null).joinToString(" + "),
                                     color = C.Accent, fontSize = 13.sp)
                                 Text(a.server.removePrefix("http://").removePrefix("https://"), color = C.Faint, fontSize = 12.sp, maxLines = 1)
                                 // Expiry from the provider: yellow within 7 days, red once expired.
@@ -172,7 +172,7 @@ fun SettingsScreen() {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
                     val hiddenCh by prefs.hiddenChannels.collectAsState()
                     Chip("Hidden channels (${hiddenCh.size})", false, onClick = { manageCats = "channels" })
-                    listOf("live" to "Live TV", "vod" to "Movies", "series" to "Series").forEach { (k, label) ->
+                    listOf("live" to "Live TV", "vod" to "Movies").forEach { (k, label) ->
                         val n = hidden.count { it.startsWith("$k:") }
                         Chip(if (n > 0) "$label ($n hidden)" else label, false, onClick = { manageCats = k })
                     }
@@ -203,15 +203,13 @@ fun SettingsScreen() {
 
         item {
             Column {
-                SectionTitle("Movie & series info")
-                Text("Audience ratings (PG-13, TV-MA, 14A…) come from your provider when it has them. Otherwise they come from TMDB, " +
-                    "which needs a free key. TMDB also fills in missing descriptions.", color = C.Muted, fontSize = 14.sp)
+                SectionTitle("TMDB (movie info)")
+                Text("TMDB tells the app which movies are Christmas or romance, and gives the posters, cast, ratings (PG, 14A…) and descriptions. " +
+                    "It needs a free key.", color = C.Muted, fontSize = 14.sp)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Chip(if (tmdbKey.isBlank()) "Add TMDB key" else "TMDB: key saved", false, onClick = { editTmdb = true })
                 }
-                Text("IMDb ratings on series tiles come from OMDb (free key, 1,000 lookups a day; results are saved for a week). " +
-                    "Without it, tiles show your provider's own score marked ★.", color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
             }
         }
 
@@ -242,7 +240,7 @@ fun SettingsScreen() {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
                     Chip(if (syncAll) "Sync: every title" else "Sync: only titles I choose", syncAll, onClick = { prefs.setTraktSyncAll(!syncAll) })
                 }
-                Text(if (syncAll) "Every movie and series syncs. To leave one out: ≡ on it → \"Trakt: leave this title out\"."
+                Text(if (syncAll) "Every movie syncs. To leave one out: ≡ on it → \"Trakt: leave this title out\"."
                     else "Only titles you switch on sync (≡ on a title → \"Trakt: sync this title\").",
                     color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                 if (token.isNotBlank()) Text("Connected" + (if (user.isNotBlank()) " as $user" else "") +
@@ -276,7 +274,7 @@ fun SettingsScreen() {
             Column {
                 SectionTitle("Player panels")
                 val t by prefs.panelTransparency.collectAsState()
-                Text("How see-through the channel list, games and subtitle panels are while something plays.", color = C.Muted, fontSize = 14.sp)
+                Text("How see-through the channel list and other panels are while something plays.", color = C.Muted, fontSize = 14.sp)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
                     Chip("− 5%", false, onClick = { prefs.setPanelTransparency(t - 5) })
                     // Preview swatch: the panel colour at this level over a stand-in "picture".
@@ -417,7 +415,7 @@ private fun AccountEditor(start: Account, isNew: Boolean, onDone: () -> Unit) {
                     Text("This account supplies:", color = C.Muted, fontSize = 14.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
                         Chip(if (a.useLive) "✓ Live channels" else "Live channels", a.useLive, onClick = { a = a.copy(useLive = !a.useLive) })
-                        Chip(if (a.useVod) "✓ Movies & series" else "Movies & series", a.useVod, onClick = { a = a.copy(useVod = !a.useVod) })
+                        Chip(if (a.useVod) "✓ Movies" else "Movies", a.useVod, onClick = { a = a.copy(useVod = !a.useVod) })
                     }
                 }
             }
@@ -458,7 +456,7 @@ private fun AccountEditor(start: Account, isNew: Boolean, onDone: () -> Unit) {
                     })
                     Chip("Save without testing", false, onClick = { prefs.saveAccount(a); SidelineApp.repo.refresh(); onDone() })
                     if (!isNew) Chip("Delete", false, onClick = {
-                        Confirm.ask("Delete the account \"${start.name}\"?", "Its channels, movies and series disappear from the app.", "Delete", destructive = true) {
+                        Confirm.ask("Delete the account \"${start.name}\"?", "Its channels and movies disappear from the app.", "Delete", destructive = true) {
                             prefs.deleteAccount(a.id); SidelineApp.repo.refresh(); onDone()
                         }
                     })
