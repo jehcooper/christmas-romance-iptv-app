@@ -36,7 +36,7 @@ object Cheesy {
         val id: String, val title: String, val year: Int?, val poster: String?, val backdrop: String?,
         val genres: Set<Int>, val popularity: Double, val score: Double?, val overview: String,
         val xmas: Boolean, val romance: Boolean,
-        /** Theme letters from TMDB keywords: S small town, R royal, W wedding, V Valentine's Day. */
+        /** Theme letters from TMDB keywords (see [THEMES]): S small town, R royal, W wedding, V Valentine's Day, D dogs… */
         val themes: String = "",
     ) {
         fun has(theme: Char) = theme in themes
@@ -79,6 +79,12 @@ object Cheesy {
     /** Percent of a film's real running time that counts as watched on live TV. */
     val watchedPct = MutableStateFlow(75)
     val pin = MutableStateFlow("")
+    /** The extra row picked with "Choose a type", per section ("" = none). */
+    val picked = MutableStateFlow<Map<Kind, String>>(emptyMap())
+    fun setPicked(k: Kind, type: String) {
+        picked.value = picked.value + (k to type)
+        sp.edit().putString("cheesyPicked" + k.name, type).apply()
+    }
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("sideline", Context.MODE_PRIVATE)
@@ -92,6 +98,7 @@ object Cheesy {
         onlyUsCaUk.value = sp.getBoolean("cheesyUsCaUk", true)
         watchedPct.value = sp.getInt("cheesyWatchedPct", 75)
         pin.value = sp.getString("cheesyPin", "") ?: ""
+        picked.value = Kind.entries.associateWith { sp.getString("cheesyPicked" + it.name, "") ?: "" }
     }
 
     private fun saveSet(key: String, flow: MutableStateFlow<Set<String>>, v: Set<String>) {
@@ -238,13 +245,26 @@ object Cheesy {
     private fun img(p: String?, size: String) = p?.takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/$size$it" }
 
     /** All pages of one TMDB discover list (at most 500 pages, TMDB's own limit). */
-    private const val DB_VERSION = 2
-    private val THEME_NAMES = mapOf('S' to "small town", 'R' to "royal", 'W' to "wedding", 'V' to "Valentine's Day")
+    private const val DB_VERSION = 3
+    val THEME_NAMES = mapOf('S' to "Small Town", 'R' to "Royal", 'W' to "Weddings", 'V' to "Valentine's Day", 'D' to "Dogs & Pets",
+        'B' to "Baking & Cooking", 'N' to "Snowed In", 'I' to "Inns & B&Bs", 'C' to "Ranch & Country", 'P' to "Single Parents",
+        'K' to "Santa & the North Pole", 'M' to "Magic & Wishes", 'X' to "Second Chances", 'H' to "Matchmaking & Fake Dating")
+    // TMDB keyword names are matched exactly; ones TMDB doesn't have are simply skipped.
     private val THEMES = listOf(
         Triple('S', listOf("small town", "hometown"), setOf("small town", "small town life", "small-town", "small town america", "hometown", "return to hometown", "returning home", "country town")),
         Triple('R', listOf("royalty", "prince", "princess", "royal"), setOf("royalty", "prince", "princess", "royal family", "royal wedding", "fictional kingdom", "monarchy", "king", "queen", "crown prince")),
         Triple('W', listOf("wedding", "bride"), setOf("wedding", "wedding planner", "bride", "bridesmaid", "marriage proposal", "wedding dress", "wedding ceremony", "engagement", "groom")),
         Triple('V', listOf("valentine"), setOf("valentine's day", "valentine", "valentines day")),
+        Triple('D', listOf("dog", "puppy", "cat", "pet"), setOf("dog", "dogs", "puppy", "pet", "pets", "dog lover", "cat", "animal shelter", "golden retriever", "corgi", "dog walker", "pet adoption")),
+        Triple('B', listOf("baking", "bakery", "cooking", "chef", "gingerbread"), setOf("baking", "bakery", "cooking", "chef", "cookie", "cookies", "baking contest", "cooking competition", "gingerbread", "gingerbread house", "cake", "baker")),
+        Triple('N', listOf("snowed in", "snowstorm", "blizzard"), setOf("snowed in", "snowstorm", "blizzard", "snow storm", "winter storm", "stranded", "snowbound")),
+        Triple('I', listOf("inn", "bed and breakfast", "lodge"), setOf("inn", "bed and breakfast", "lodge", "ski lodge", "country inn", "hotel")),
+        Triple('C', listOf("ranch", "cowboy", "farm"), setOf("ranch", "cowboy", "farm", "rodeo", "horse", "tree farm", "christmas tree farm", "farmer", "country music")),
+        Triple('P', listOf("single mother", "single father", "widower"), setOf("single mother", "single father", "single parent", "widower", "widow")),
+        Triple('K', listOf("santa claus", "north pole", "elf"), setOf("santa claus", "north pole", "elf", "mrs. claus", "reindeer", "santa's workshop")),
+        Triple('M', listOf("magic", "time travel", "wish", "angel"), setOf("magic", "time travel", "wish", "christmas magic", "guardian angel", "angel", "body swap", "fairy godmother", "wish fulfillment", "alternate reality")),
+        Triple('X', listOf("second chance", "high school sweetheart", "first love", "ex-boyfriend"), setOf("second chance", "second chance romance", "high school sweetheart", "first love", "ex-boyfriend", "ex-girlfriend", "old flame", "reunion", "former lover")),
+        Triple('H', listOf("matchmaker", "fake relationship", "fake dating", "dating app"), setOf("matchmaker", "matchmaking", "fake relationship", "fake dating", "fake girlfriend", "fake boyfriend", "pretend relationship", "dating app", "blind date")),
     )
 
     private suspend fun discoverAll(params: Map<String, String>, gate: Semaphore, label: String, maxPages: Int = 500): List<kotlinx.serialization.json.JsonObject> {
@@ -315,8 +335,11 @@ object Cheesy {
                 val ids = searchWords.flatMap { w -> try { TmdbApi.keywords(w) } catch (_: Exception) { emptyList() } }
                     .filter { it.name.lowercase() in names }.map { it.id }.distinct()
                 if (ids.isEmpty()) continue
-                val hits = discoverAll(mapOf("with_keywords" to ids.joinToString("|"), "without_genres" to bad, "sort_by" to "popularity.desc"), gate,
-                    "themes (${THEME_NAMES[letter]})", maxPages = 80)
+                // Three passes, so low-profile TV movies aren't crowded out by blockbusters: romances, TV movies, then the most popular of the rest.
+                val base = mapOf("with_keywords" to ids.joinToString("|"), "without_genres" to bad, "sort_by" to "popularity.desc")
+                val hits = discoverAll(base + ("with_genres" to "$G_ROMANCE"), gate, "tags (${THEME_NAMES[letter]})", maxPages = 40) +
+                    discoverAll(base + ("with_genres" to "$G_TVMOVIE"), gate, "tags (${THEME_NAMES[letter]})", maxPages = 40) +
+                    discoverAll(base, gate, "tags (${THEME_NAMES[letter]})", maxPages = 15)
                 for (o in hits) { val id = o.s("id") ?: continue; m[id]?.let { f -> if (letter !in f.themes) m[id] = f.copy(themes = f.themes + letter) } }
             }
             builtAt = System.currentTimeMillis()
@@ -339,7 +362,19 @@ object Cheesy {
     }
 
     /** The database film with this title (and year, if known), or null. */
-    fun matchTitle(title: String, year: Int?): Film? = pick(byNorm[Discover.norm(title)].orEmpty(), year)?.first?.takeIf { it.id !in hidden.value }
+    fun matchTitle(title: String, year: Int?): Film? = pick(candidates(title), year)?.first?.takeIf { it.id !in hidden.value }
+
+    private val RX_GUIDE_PREFIX = Regex("^(movie|film|tv movie|premiere|new|special)\\s*[-:|]\\s*", RegexOption.IGNORE_CASE)
+    /** Films a TV-guide title could be: as written, without "Movie - ", and the part after "Series - " or "Series: ". */
+    private fun candidates(title: String): List<Film> {
+        val t = RX_GUIDE_PREFIX.replace(title.trim(), "")
+        byNorm[Discover.norm(t)]?.let { return it }
+        for (sep in listOf(" - ", ": ", " – ")) {
+            val i = t.indexOf(sep)
+            if (i > 0) byNorm[Discover.norm(t.substring(i + sep.length))]?.let { return it }
+        }
+        return emptyList()
+    }
 
     private val RX_US = Regex("^\\s*(us|usa|ca|can|uk|gb)\\s*[|:\\-]", RegexOption.IGNORE_CASE)
     private val RX_US_CAT = Regex("\\b(usa?|united states|american?|canada|canadian|ca|uk|united kingdom|british|england|gb)\\b", RegexOption.IGNORE_CASE)
@@ -417,7 +452,7 @@ object Cheesy {
                 if (p.end <= now || p.start > now + 48 * 3600) continue
                 val mins = (p.end - p.start) / 60
                 if (mins < 65 && !(p.isMovie && mins >= 55)) continue   // films only, not half-hour episodes
-                val (f, _) = pick(byNorm[Discover.norm(p.title)].orEmpty(), p.year) ?: continue
+                val (f, _) = pick(candidates(p.title), p.year) ?: continue
                 if (f.id in hide || f.id in libById) continue            // on demand already: watch it any time instead
                 if (!seen.add("${f.id}@${p.start}")) continue           // same film on an HD and an SD copy of a channel
                 out += Airing(f, c, p)
@@ -429,6 +464,47 @@ object Cheesy {
         _romanceChannels.value = chans.filter { RX_ROMANCE_CH.containsMatchIn(it.baseName) }
             .distinctBy { normalizeChannelName(it.baseName) }.take(30)
         _status.value = _status.value.copy(channelsScanned = repo.channels.value.size, channelsUsCaUk = chans.size, airings = out.size)
+    }
+
+    // ---------------- "Why it's recommended" ----------------
+
+    data class Tags(val keywords: Set<String>, val studios: Set<String>, val genres: Set<String>)
+    private val tagCache = java.util.concurrent.ConcurrentHashMap<String, Tags>()
+    private val tagGate = Semaphore(4)
+    private val DULL = setOf("christmas", "christmas eve", "holiday", "holidays", "woman director", "duringcreditsstinger", "aftercreditsstinger",
+        "romance", "love", "romantic comedy", "television movie", "tv movie", "hallmark", "christmas movie", "christmas romance", "falling in love",
+        "romantic", "lgbt", "based on novel or book", "female protagonist", "male protagonist")
+
+    /** TMDB keywords, studios and genres of a film (one small request, kept for the session). */
+    suspend fun tagsOf(id: String): Tags? {
+        tagCache[id]?.let { return it }
+        return tagGate.withPermit {
+            try {
+                val o = Tmdb.get("movie/$id", mapOf("append_to_response" to "keywords")) ?: return@withPermit null
+                val kw = o["keywords"].obj()?.get("keywords").arr()?.mapNotNull { it.obj()?.s("name")?.lowercase() }.orEmpty().toSet()
+                val st = o["production_companies"].arr()?.mapNotNull { it.obj()?.s("name") }.orEmpty().map { studioName(it) }.toSet()
+                val g = o["genres"].arr()?.mapNotNull { it.obj()?.s("name") }.orEmpty().toSet()
+                Tags(kw, st, g).also { tagCache[id] = it }
+            } catch (_: Exception) { null }
+        }
+    }
+
+    private fun studioName(s: String) = when {
+        s.contains("Crown Media", true) || s.contains("Hallmark", true) -> "Hallmark"
+        s.contains("Lifetime", true) || s.contains("A+E", true) -> "Lifetime"
+        s.contains("Great American", true) || s.contains("GAC", true) -> "Great American Family"
+        s.contains("UP Entertainment", true) || s.contains("UPtv", true) -> "UPtv"
+        s.contains("Netflix", true) -> "Netflix"
+        else -> s
+    }
+
+    /** Up to three things two films share, in plain words: tags first, then the studio, then genres. */
+    fun shared(a: Tags, b: Tags): List<String> {
+        fun nice(k: String) = k.split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+        val kw = (a.keywords intersect b.keywords).filter { it !in DULL && it.length <= 24 }.map(::nice)
+        val st = (a.studios intersect b.studios).filter { it.length <= 24 }
+        val out = (kw.take(3) + st).distinct().take(3)
+        return out.ifEmpty { (a.genres intersect b.genres).filter { it != "TV Movie" }.take(3) }
     }
 
     /** Why a title is (or isn't) in the app: for Settings → "Why is this movie here?". */

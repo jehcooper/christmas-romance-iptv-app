@@ -277,7 +277,7 @@ private fun TitlePage(page: Page.Title) {
                             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
                             // Coming back up to the buttons scrolls right to the top, so the title, year and runtime show again.
                             modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp)
-                                .androidx_onFocusTop { scope.launch { listState.animateScrollToItem(0) } },
+                                .androidx_onFocusTop { scope.launch { delay(120); listState.animateScrollToItem(0, 0) } },
                         ) {
                             if (libMovie != null) {
                                 val resumeAt = Play.resumePosition(ctx, Play.movieKey(libMovie))
@@ -414,7 +414,19 @@ private fun TitlePage(page: Page.Title) {
                     TvRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 8.dp, top = 12.dp, end = 8.dp, bottom = 12.dp)) {
                         // ▲ from here goes straight up to the buttons (and the page scrolls to the top).
                         items((libraryFirst(more, index)).distinctBy { it.tmdbId }, key = { it.tmdbId }) { t ->
-                            TitlePoster(t, index, modifier = if (cast.isEmpty()) Modifier.focusProperties { up = first.orDefault() } else Modifier)
+                            Column(Modifier.width(150.dp)) {
+                                TitlePoster(t, index, modifier = if (cast.isEmpty()) Modifier.focusProperties { up = first.orDefault() } else Modifier)
+                                // What it has in common with this film (TMDB tags, studio or genres), so you can see why it's here.
+                                val here = tmdbId
+                                val why by produceSafe<List<String>>(emptyList(), t.tmdbId, here) {
+                                    val mine = here?.let { app.sideline.tv.data.Cheesy.tagsOf(it) } ?: return@produceSafe
+                                    val theirs = app.sideline.tv.data.Cheesy.tagsOf(t.tmdbId) ?: return@produceSafe
+                                    value = app.sideline.tv.data.Cheesy.shared(mine, theirs)
+                                }
+                                if (why.isNotEmpty()) Text("In common: " + why.joinToString(" · "), color = C.Gold, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 19.sp, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp))
+                            }
                         }
                     }
                 }

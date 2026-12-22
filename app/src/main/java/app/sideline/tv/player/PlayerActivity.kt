@@ -126,6 +126,8 @@ class PlayerActivity : ComponentActivity() {
     private var paused by mutableStateOf(false)
     /** OK while watching live: channel list over the picture. */
     private var channelPanel by mutableStateOf(false)
+    /** OK on live TV: the film's page (story, cast). */
+    private var liveInfo by mutableStateOf(false)
     /** When live TV was paused (ms), or null if not paused. */
     private var pausedAt by mutableStateOf<Long?>(null)
     private var promptJob: Job? = null
@@ -311,6 +313,10 @@ class PlayerActivity : ComponentActivity() {
                     ToastOverlay()
                     ReminderPrompt()
                     if (channelPanel) ChannelPanel()
+                    if (liveInfo) current?.let { ch ->
+                        LiveInfoPage(ch, epg, onClose = { liveInfo = false }, onChannels = { liveInfo = false; channelPanel = true },
+                            onTune = { other -> liveInfo = false; tune(other) })
+                    }
                     app.sideline.tv.ui.ChannelMenuHost()
                     app.sideline.tv.ui.ConfirmHost()
                     LiveExtras()
@@ -462,7 +468,8 @@ class PlayerActivity : ComponentActivity() {
                 "OK on a prompt" to "Skip the credits",
                 "Back" to "Leave (your place is saved)",
             )) else KeysCard("Remote buttons · live TV", listOf(
-                "OK" to "Christmas & Romance channels on now",
+                "OK" to "What's on: the story and the cast",
+                "≡" to "Christmas & Romance channels on now",
                 "▲  ▼" to "Change channel",
                 "◀" to "Back to the last channel",
                 "⏯" to "Pause (live TV is saved for 30 minutes)",
@@ -615,7 +622,7 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_MEDIA_REWIND -> { if (liveMode) { if (ts != null) seekLive(-30_000) else watchFromStart() } else seekBy(-10_000); return true }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (liveMode) seekLive(30_000) else seekBy(30_000); return true }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                if (liveMode) channelPanel = true else togglePause()
+                if (liveMode) liveInfo = true else togglePause()
                 return true
             }
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> { togglePause(); return true }
@@ -882,7 +889,7 @@ class PlayerActivity : ComponentActivity() {
                         Text(
                             buildString {
                                 if (pausedAt != null) append("⏸ PAUSED · ⏯ to carry on     ")
-                                append("OK channels & options   ▲▼ change channel   ◀ last channel   ⏯ pause")
+                                append("OK story & cast   ≡ channels   ▲▼ change channel   ◀ last channel   ⏯ pause")
                                 if (ts != null) append("   ⏪ ⏩ 30 s" + if (behindMs > 8_000) " (⏩ to catch up)" else "")
                             },
                             color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp),

@@ -68,8 +68,8 @@ fun CheesyBackground(look: Look, content: @Composable () -> Unit) {
             }
         }
         Decorations(look)
+        Garland(look, Modifier.padding(start = 0.dp))   // behind the rows, so titles are never covered
         content()
-        Garland(look, Modifier.padding(start = 0.dp))
     }
 }
 
@@ -149,6 +149,12 @@ fun CheesyHome(look: Look) {
         )
     }
 
+    val pickedMap by Cheesy.picked.collectAsState()
+    var choosing by remember { mutableStateOf(false) }
+    val types = remember(k) { movieTypes(k) }
+    val pickedType = types.firstOrNull { it.id == pickedMap[k] }
+    if (choosing) TypePicker(look, types, films, pickedType?.id, onPick = { Cheesy.setPicked(k, it); choosing = false }) { choosing = false }
+
     CheesyBackground(look) {
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -156,7 +162,11 @@ fun CheesyHome(look: Look) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item(key = "head") {
-                Header(look, look.name, "Kim & Jane's Cheesy Movie Database")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { Header(look, look.name, "Kim & Jane's Cheesy Movie Database") }
+                    Chip(if (pickedType == null) "🎛  Choose a type of movie" else "🎛  ${pickedType.label} · change", pickedType == null,
+                        onClick = { choosing = true }, modifier = Modifier.padding(end = 16.dp))
+                }
                 status.progress?.let {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 62.dp, top = 6.dp)) {
                         CircularProgressIndicator(color = look.accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
@@ -172,6 +182,11 @@ fun CheesyHome(look: Look) {
                     if (status.progress != null || status.dbChristmas == 0)
                         "The first time, the app looks through every ${look.name.lowercase()} movie it knows and checks which ones you have. This can take a while. You can keep watching in the meantime."
                     else status.error ?: "No ${look.name.lowercase()} movies were found in your library or on TV right now.")
+            }
+            if (pickedType != null) item(key = "picked-" + pickedType.id) {
+                val list = remember(films, pickedType) { byPop(films.filter(pickedType.test)) }
+                if (list.isEmpty()) CheesyMessage(look, pickedType.label, "None of your ${look.name.lowercase()} movies has this tag yet.")
+                else FilmRow(pickedType.label, look, list, note = "your pick · ${list.size} movies")
             }
             if (k == Cheesy.Kind.ROMANCE && romanceCh.isNotEmpty()) item(key = "rch") {
                 Column {
@@ -386,6 +401,54 @@ fun CheesySearch() {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+
+// ---------------- "Choose a type of movie" ----------------
+
+data class MovieType(val id: String, val label: String, val test: (Cheesy.Film) -> Boolean)
+
+fun movieTypes(k: Cheesy.Kind): List<MovieType> {
+    val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+    val classic = if (k == Cheesy.Kind.CHRISTMAS) 1990 else 2000
+    val genres = listOf(
+        MovieType("g-comedy", "Comedies") { Cheesy.G_COMEDY in it.genres },
+        MovieType("g-family", "Family & Animated") { Cheesy.G_FAMILY in it.genres || Cheesy.G_ANIMATION in it.genres },
+        MovieType("g-tv", "Made-for-TV") { Cheesy.G_TVMOVIE in it.genres },
+        MovieType("g-classic", "Classics (before $classic)") { (it.year ?: 3000) < classic },
+        MovieType("g-music", "Musicals") { 10402 in it.genres },
+        MovieType("g-drama", "Heartfelt Dramas") { Cheesy.G_DRAMA in it.genres },
+        MovieType("g-new", "New This Year") { (it.year ?: 0) >= year - 1 },
+        MovieType("g-rated", "Highest Rated") { (it.score ?: 0.0) >= 7.0 },
+    )
+    val tags = Cheesy.THEME_NAMES.map { (c, name) -> MovieType("t-$c", name) { f -> f.has(c) } }
+    return genres + tags
+}
+
+/** A grid of big buttons; picking one shows that row near the top (one at a time). */
+@Composable
+private fun TypePicker(look: Look, types: List<MovieType>, films: List<Cheesy.Film>, current: String?, onPick: (String) -> Unit, onDone: () -> Unit) {
+    val counts = remember(films, types) { types.associate { t -> t.id to films.count(t.test) } }
+    val shown = types.filter { (counts[it.id] ?: 0) >= 3 }
+    val first = remember { androidx.compose.ui.focus.FocusRequester() }
+    SafeEffect(Unit) { delay(250); try { first.requestFocus() } catch (_: Exception) {} }
+    TvDialog(onDone) {
+        Box(Modifier.fillMaxSize().background(look.bg.copy(alpha = 0.97f)).padding(56.dp)) {
+            Column {
+                Text("Choose a type of movie", color = look.text, fontSize = 32.sp, fontWeight = FontWeight.Bold, fontFamily = Serif)
+                Text("Your pick shows as a row near the top of ${look.name}. Pick another any time to change it.", color = look.muted, fontSize = 17.sp,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 22.dp))
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    shown.forEachIndexed { i, t ->
+                        Chip("${t.label}  ·  ${counts[t.id]}", t.id == current, onClick = { onPick(t.id) },
+                            modifier = if ((current == null && i == 0) || t.id == current) Modifier.focusRequester(first) else Modifier)
+                    }
+                    if (current != null) Chip("✕  No extra row", false, onClick = { onPick("") })
+                }
+                if (shown.isEmpty()) Text("Still getting the movie list ready. Try again in a few minutes.", color = look.muted, fontSize = 17.sp)
             }
         }
     }
