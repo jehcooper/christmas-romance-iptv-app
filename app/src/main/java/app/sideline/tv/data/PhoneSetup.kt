@@ -1,8 +1,6 @@
 package app.sideline.tv.data
 
 import app.sideline.tv.SidelineApp
-import app.sideline.tv.sports.LeagueKind
-import app.sideline.tv.sports.Leagues
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -27,12 +25,6 @@ object PhoneSetup {
     fun state(): String {
         val prefs = SidelineApp.prefs
         val repo = SidelineApp.repo
-        val scores = SidelineApp.scores
-        // Make sure team lists exist for leagues you follow or have teams in, so the page can show them.
-        val teamLeagues = (prefs.favLeagues.value + prefs.favTeams.value.map { it.substringBefore('|') })
-            .mapNotNull { Leagues.byId(it) }.filter { it.kind == LeagueKind.TEAM }.map { it.baseId }.toSet()
-        teamLeagues.forEach { scores.loadTeams(it) }
-
         val catName = HashMap<String, String>()
         repo.liveCategories.value.forEach { catName["${it.accountId}:${it.id}"] = it.name }
         val names = prefs.channelNames.value
@@ -42,10 +34,8 @@ object PhoneSetup {
         return buildJsonObject {
             put("accounts", Net.json.encodeToJsonElement(ListSerializer(Account.serializer()), prefs.accounts.value))
             putJsonObject("keys") {
-                put("tmdb", prefs.tmdbKey.value); put("omdb", prefs.omdbKey.value)
-                put("osKey", prefs.osKey.value); put("osUser", prefs.osUser.value); put("osPass", prefs.osPass.value)
+                put("tmdb", prefs.tmdbKey.value)
                 put("traktId", prefs.traktClientId.value); put("traktSecret", prefs.traktSecret.value)
-                put("youtube", prefs.youtubeKey.value)
             }
             putJsonObject("guide") { put("source", prefs.guideSource.value); put("url", prefs.guideUrl.value) }
             putJsonObject("display") {
@@ -55,27 +45,6 @@ object PhoneSetup {
                 put("font", prefs.font.value)
                 putJsonArray("fonts") { app.sideline.tv.ui.Fonts.all.forEach { f -> addJsonObject { put("id", f.id); put("name", f.name) } } }
                 putJsonArray("themes") { app.sideline.tv.ui.Themes.all.forEach { t -> addJsonObject { put("id", t.id); put("name", t.name) } } }
-                put("spoilerFree", prefs.spoilerFree.value)
-                put("autoFollowTeams", prefs.autoFollowTeams.value)
-                put("subsOn", prefs.subsOn.value)
-                put("subsLang", prefs.subsLang.value)
-            }
-            putJsonObject("sports") {
-                putJsonArray("leagues") {
-                    Leagues.all.forEach { l -> addJsonObject { put("id", l.id); put("name", l.name); put("group", l.group); put("team", l.kind == LeagueKind.TEAM) } }
-                }
-                putJsonArray("favLeagues") { prefs.favLeagues.value.forEach { add(JsonPrimitive(it)) } }
-                putJsonArray("leagueOpts") { prefs.leagueOpts.value.forEach { add(JsonPrimitive(it)) } }
-                putJsonArray("conferences") {
-                    scores.conferences.value.ifEmpty { Leagues.conferences }.forEach { c -> addJsonObject { put("id", c.id); put("name", c.name) } }
-                }
-                putJsonArray("favConfs") { prefs.favConferences.value.forEach { add(JsonPrimitive(it)) } }
-                putJsonObject("teams") {
-                    scores.teams.value.forEach { (lid, list) ->
-                        putJsonArray(lid) { list.forEach { t -> addJsonObject { put("id", t.id); put("name", t.name) } } }
-                    }
-                }
-                putJsonArray("favTeams") { prefs.favTeams.value.forEach { add(JsonPrimitive(it)) } }
             }
             putJsonObject("categories") {
                 fun cats(kind: String, list: List<Category>) = putJsonArray(kind) {
@@ -121,10 +90,8 @@ object PhoneSetup {
                 return "Accounts saved. The TV is reloading your channels and movies."
             }
             "keys" -> {
-                prefs.setTmdbKey(d.str("tmdb")); prefs.setOmdbKey(d.str("omdb"))
-                prefs.setOpenSubtitles(d.str("osKey"), d.str("osUser"), d.str("osPass"))
+                prefs.setTmdbKey(d.str("tmdb"))
                 prefs.setTraktApp(d.str("traktId"), d.str("traktSecret"))
-                prefs.setYoutubeKey(d.str("youtube"))
             }
             "guide" -> {
                 prefs.setGuideSource(d.str("source").ifBlank { "full" }); prefs.setGuideUrl(d.str("url"))
@@ -135,17 +102,6 @@ object PhoneSetup {
                 d.str("theme").takeIf { it.isNotBlank() }?.let { prefs.setTheme(it) }
                 d.str("font").takeIf { it.isNotBlank() }?.let { prefs.setFont(it) }
                 prefs.setPopupTransparency((d["popupTransparency"] as? JsonPrimitive)?.intOrNull ?: prefs.popupTransparency.value)
-                prefs.setSpoilerFree(d.bool("spoilerFree"))
-                prefs.setAutoFollowTeams(d.bool("autoFollowTeams"))
-                prefs.setSubsOn(d.bool("subsOn"))
-                d.str("subsLang").takeIf { it.isNotBlank() }?.let { prefs.setSubsLang(it.trim().lowercase()) }
-            }
-            "sports" -> {
-                prefs.setFavLeagues(d.strings("favLeagues").toSet())
-                prefs.setLeagueOpts(d.strings("leagueOpts").toSet())
-                prefs.setFavConferences(d.strings("favConfs").toSet())
-                prefs.setFavTeams(d.strings("favTeams").toSet())
-                SidelineApp.scores.refreshNow()
             }
             "categories" -> prefs.setHiddenCats(d.strings("hidden").toSet())
             "channels" -> {

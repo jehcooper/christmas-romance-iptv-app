@@ -55,9 +55,12 @@ import kotlinx.coroutines.delay
 /** Background shared by every Cheesy screen: the section colour, the highlighted film's picture, snow or hearts, and the garland. */
 @Composable
 fun CheesyBackground(look: Look, content: @Composable () -> Unit) {
-    val bd by Backdrop.url
+    // The big picture follows the highlighted film only once the remote rests on it (no decoding on every step).
+    val wanted by Backdrop.url
+    var bd by remember { mutableStateOf<String?>(null) }
+    SafeEffect(wanted) { delay(450); bd = wanted }
     Box(Modifier.fillMaxSize().background(look.bg)) {
-        androidx.compose.animation.Crossfade(bd, label = "bd") { url ->
+        androidx.compose.animation.Crossfade(bd, label = "bd", animationSpec = androidx.compose.animation.core.tween(350)) { url ->
             if (url != null) Box(Modifier.fillMaxSize()) {
                 AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to look.bg, 0.35f to look.bg.copy(alpha = 0.75f), 1f to look.bg.copy(alpha = 0.2f))))
@@ -100,22 +103,29 @@ fun CheesyHome(look: Look) {
     SafeEffect(Unit) { while (true) { delay(60_000); tick++ } }
     SafeEffect(k) { Backdrop.url.value = null }
 
-    val nowS = System.currentTimeMillis() / 1000 + tick * 0
     val films = remember(lib, version, k) { lib.filter { it.film.isKind(k) }.map { it.film } }
-    val onNow = airings.filter { it.film.isKind(k) && nowS in it.item.start until it.item.end }.distinctBy { it.film.id }
-    val next = airings.filter { it.film.isKind(k) && it.item.start > nowS && it.item.start < nowS + 12 * 3600 }.distinctBy { it.film.id }
-    val cont = progress.filter { it.kind == "movie" }.mapNotNull { p -> Cheesy.libFilmForMovie(p.toMovie())?.takeIf { it.film.isKind(k) }?.let { it to p } }
+    val (onNow, next) = remember(airings, k, tick) {
+        val nowS = System.currentTimeMillis() / 1000
+        airings.filter { it.film.isKind(k) && nowS in it.item.start until it.item.end }.distinctBy { it.film.id } to
+            airings.filter { it.film.isKind(k) && it.item.start > nowS && it.item.start < nowS + 12 * 3600 }.distinctBy { it.film.id }
+    }
+    val cont = remember(progress, version, k) {
+        progress.filter { it.kind == "movie" }.mapNotNull { p -> Cheesy.libFilmForMovie(p.toMovie())?.takeIf { it.film.isKind(k) }?.let { it to p } }
+    }
     val r = recs[k]
-    val again = mine[k].orEmpty().filter { it.ornaments >= 5 && Cheesy.watchable(it.film.id) }.map { it.film }.distinctBy { it.id }
+    val again = remember(mine, version, k) { mine[k].orEmpty().filter { it.ornaments >= 5 && Cheesy.watchable(it.film.id) }.map { it.film }.distinctBy { it.id } }
     val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
     val month = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)
-    val unwatched = films.filter { it.id !in watched }
+    val unwatched = remember(films, watched) { films.filter { it.id !in watched } }
     fun byPop(l: List<Cheesy.Film>) = l.sortedByDescending { it.popularity }
 
     val rows: List<Triple<String, String?, List<Cheesy.Film>>> = remember(films, watched, version, k) {
         if (k == Cheesy.Kind.CHRISTMAS) listOf(
             Triple("Made-for-TV Christmas", "Hallmark, Lifetime & more", byPop(films.filter { Cheesy.G_TVMOVIE in it.genres })),
             Triple("Christmas Romance", null, byPop(films.filter { Cheesy.G_ROMANCE in it.genres })),
+            Triple("Small-Town Christmas", null, byPop(films.filter { it.has('S') })),
+            Triple("Royal Christmas", "princes, princesses & castles", byPop(films.filter { it.has('R') })),
+            Triple("Christmas Weddings", null, byPop(films.filter { it.has('W') })),
             Triple("Funny Christmas", null, byPop(films.filter { Cheesy.G_COMEDY in it.genres })),
             Triple("Family & Animated", null, byPop(films.filter { Cheesy.G_FAMILY in it.genres || Cheesy.G_ANIMATION in it.genres })),
             Triple("Classic Christmas", "before 1990", byPop(films.filter { (it.year ?: 3000) < 1990 })),
@@ -124,10 +134,15 @@ fun CheesyHome(look: Look) {
             Triple("All Christmas Movies A–Z", "${films.size} movies", films.sortedBy { Discover.norm(it.title) }),
         ) else listOf(
             Triple("Christmas Romances", "it's the season", if (month == 10 || month == 11) byPop(films.filter { it.xmas }) else emptyList()),
+            Triple("Valentine's Day", if (month == 1) "it's the season" else null, if (month == 1) byPop(films.filter { it.has('V') }) else emptyList()),
             Triple("Made-for-TV Romance", "Hallmark, Lifetime, Great American Family & more", byPop(films.filter { Cheesy.G_TVMOVIE in it.genres })),
+            Triple("Small-Town Romance", null, byPop(films.filter { it.has('S') })),
+            Triple("Royal Romance", "princes, princesses & castles", byPop(films.filter { it.has('R') })),
+            Triple("Wedding Movies", null, byPop(films.filter { it.has('W') })),
             Triple("Rom-Coms", null, byPop(films.filter { Cheesy.G_COMEDY in it.genres })),
             Triple("Family-Friendly Romance", null, byPop(films.filter { Cheesy.G_FAMILY in it.genres })),
             Triple("Classic Rom-Coms", "before 2000", byPop(films.filter { (it.year ?: 3000) < 2000 && Cheesy.G_COMEDY in it.genres })),
+            Triple("Valentine's Day Movies", null, if (month != 1) byPop(films.filter { it.has('V') }) else emptyList()),
             Triple("New This Year", null, films.filter { (it.year ?: 0) >= year - 1 }.sortedWith(compareByDescending<Cheesy.Film> { it.year }.thenByDescending { it.popularity })),
             Triple("Most Popular", null, byPop(films)),
             Triple("All Romance Movies A–Z", "${films.size} movies", films.sortedBy { Discover.norm(it.title) }),
@@ -162,7 +177,7 @@ fun CheesyHome(look: Look) {
                 Column {
                     CheesyRowTitle("Romance Channels", look, "on now")
                     TvRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(8.dp, 10.dp, 8.dp, 10.dp)) {
-                        items(romanceCh, key = { "rc" + it.key }) { c -> OnNowCard(c) { Play.channel(ctx, c) } }
+                        items(romanceCh, key = { "rc" + it.key }) { c -> OnNowCard(c) { Play.channel(ctx, c, romanceCh) } }
                     }
                 }
             }
@@ -218,8 +233,7 @@ fun FilmRow(title: String, look: Look, list: List<Cheesy.Film>, note: String? = 
         CheesyRowTitle(title, look, note)
         TvRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(8.dp, 10.dp, 8.dp, 10.dp)) {
             items(list.distinctBy { it.id }, key = { it.id }) { f ->
-                val tv = Cheesy.libFilm(f.id) == null
-                val a = if (tv) Cheesy.airingsFor(f.id).firstOrNull() else null
+                val a = if (Cheesy.libFilm(f.id) == null) Cheesy.airingsFor(f.id).firstOrNull() else null
                 FilmPoster(f, look, badge = a?.let { if (it.isNow) "ON TV NOW" else "TV " + dayTimeIfNotToday(it.item.start * 1000) })
             }
         }

@@ -65,10 +65,6 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.sideline.tv.SidelineApp
-import app.sideline.tv.sports.AlertKind
-import app.sideline.tv.sports.Game
-import app.sideline.tv.sports.Leagues
-import app.sideline.tv.sports.ScoreAlert
 import coil.compose.AsyncImage
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
@@ -191,63 +187,6 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
 fun timeOf(ms: Long): String = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(ms))
 fun dayTimeOf(ms: Long): String = SimpleDateFormat("EEE h:mm a", Locale.getDefault()).format(Date(ms))
 
-/** Scoreboard tile with team colours bleeding in from the edges. */
-@Composable
-fun GameCard(
-    game: Game, followed: Boolean, spoilerFree: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
-    onMenu: (() -> Unit)? = null, compact: Boolean = false,
-) {
-    val away = game.away
-    val home = game.home
-    val left = C.hex(away?.color).copy(alpha = 0.55f)
-    val right = C.hex(home?.color).copy(alpha = 0.55f)
-    // Compact = about half the height, for Home's My Teams row and the Sports tab.
-    // Compact cards size to their content (no fixed height), so nothing is ever cut off.
-    val w = if (compact) 250.dp else 300.dp
-    val sized = if (compact) modifier.width(w) else modifier.width(w).height(150.dp)
-    FocusCard(onClick = onClick, onMenu = onMenu, modifier = sized) { _ ->
-        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(left, C.Surface, C.Surface, right))))
-        Column((if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).padding(horizontal = if (compact) 10.dp else 14.dp, vertical = if (compact) 8.dp else 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val tag = Leagues.byId(game.leagueId)?.tag
-                if (compact && tag != null) {
-                    Text(tag, color = C.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.width(5.dp))
-                }
-                when {
-                    game.isLive -> if (compact) Text("● LIVE", color = C.Live, fontSize = 12.sp, fontWeight = FontWeight.Bold) else Pill("LIVE", C.Live, Color.White)
-                    game.isFinal -> if (compact) Text("FINAL", color = C.Faint, fontSize = 12.sp, fontWeight = FontWeight.Bold) else Pill("FINAL", C.Faint, C.Text)
-                    else -> if (compact) Text(if (game.startMillis > 0) dayTimeOf(game.startMillis) else "", color = C.Muted, fontSize = 12.sp)
-                        else Pill(if (game.startMillis > 0) dayTimeOf(game.startMillis) else "UPCOMING", C.Surface2, C.Text)
-                }
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (game.isLive || game.isFinal) game.detail else game.broadcasts.take(2).joinToString(" · "),
-                    color = C.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                )
-                if (followed) Text("🔔", fontSize = if (compact) 12.sp else 14.sp)
-            }
-            Spacer(Modifier.height(if (compact) 3.dp else 10.dp))
-            if (game.competitors.size == 2) {
-                game.competitors.sortedBy { it.home }.forEach { c ->
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = if (compact) 1.dp else 3.dp)) {
-                        AsyncImage(model = c.logo, contentDescription = null, modifier = Modifier.size(if (compact) 20.dp else 34.dp), contentScale = ContentScale.Fit)
-                        Spacer(Modifier.width(if (compact) 6.dp else 10.dp))
-                        Text(if (compact) c.abbr.ifBlank { c.shortName } else c.shortName.ifBlank { c.name }, color = C.Text,
-                            fontSize = if (compact) 13.sp else 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        val shown = if (game.state == "pre") "" else if (spoilerFree) "•" else c.score
-                        Text(shown, color = C.Text, fontSize = if (compact) 15.sp else 24.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            } else {
-                Text(game.title, color = C.Text, fontSize = if (compact) 13.sp else 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                game.competitors.take(if (compact) 1 else 3).forEachIndexed { i, c ->
-                    Text("${i + 1}. ${c.name}  ${if (spoilerFree) "" else c.score}", color = C.Muted, fontSize = if (compact) 12.sp else 14.sp, maxLines = 1)
-                }
-            }
-        }
-    }
-}
 
 /** Channel or poster tile with an image and caption. */
 /** True inside poster grids: tiles fill their column instead of a fixed size. */
@@ -344,62 +283,6 @@ private fun GridPoster(
     }
 }
 
-/** Pop-up for followed games: slides in at the top-right, then gets out of the way. */
-@Composable
-fun ScorePopupHost(modifier: Modifier = Modifier, skipStarts: Boolean = false) {
-    var current by remember { mutableStateOf<ScoreAlert?>(null) }
-    var visible by remember { mutableStateOf(false) }
-    val spoilerFree by SidelineApp.prefs.spoilerFree.collectAsState()
-    SafeEffect(Unit) {
-        SidelineApp.scores.alerts.collect { a ->
-            if (skipStarts && (a.kind == AlertKind.STARTED || a.kind == AlertKind.STARTING_SOON)) return@collect
-            current = a
-            visible = true
-            delay(if (a.synopsis.isNotBlank()) 9000 else 7000)
-            visible = false
-            delay(400)
-        }
-    }
-    Box(modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.TopEnd) {
-        AnimatedVisibility(
-            visible = visible && current != null,
-            enter = slideInHorizontally { it } + fadeIn(),
-            exit = slideOutHorizontally { it } + fadeOut(),
-        ) {
-            val a = current ?: return@AnimatedVisibility
-            val g = a.game
-            Row(
-                Modifier.clip(RoundedCornerShape(16.dp)).background(C.Bg.copy(alpha = (100 - SidelineApp.prefs.popupTransparency.collectAsState().value) / 100f))
-                    .border(2.dp, if (a.kind == AlertKind.SCORE) C.Accent else C.Faint, RoundedCornerShape(16.dp))
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(if (g.isLive) C.Live else C.Muted))
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text(a.headline, color = C.Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    if (g.competitors.size == 2) {
-                        g.competitors.sortedBy { it.home }.forEach { c ->
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                                AsyncImage(model = c.logo, contentDescription = null, modifier = Modifier.size(26.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(c.abbr.ifBlank { c.shortName }, color = C.Text, fontSize = 17.sp, modifier = Modifier.width(110.dp), maxLines = 1)
-                                Text(if (spoilerFree) "•" else c.score, color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    } else {
-                        Text(g.title, color = C.Text, fontSize = 16.sp)
-                    }
-                    if (a.synopsis.isNotBlank() && !spoilerFree) {
-                        Text(a.synopsis, color = C.Text, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 6.dp).width(380.dp))
-                    }
-                    Text(g.detail, color = C.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-                }
-            }
-        }
-    }
-}
 
 @Composable
 fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
@@ -538,35 +421,6 @@ fun SearchDialog(
     }
 }
 
-/** "Starting now" pop-up for TV-guide reminders, with Watch now. (The player has its own version.) */
-/** Pop-up when a new episode of a show you follow (on Trakt) has reached your library. */
-@Composable
-fun NewEpisodeHost() {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val list by app.sideline.tv.data.Trakt.newEpisodes.collectAsState()
-    val cur = list.firstOrNull() ?: return
-    val play = remember(cur) { FocusRequester() }
-    fun next() { app.sideline.tv.data.Trakt.dismissNewEpisodes() }
-    SafeEffect(cur) { delay(200); try { play.requestFocus() } catch (_: Exception) {} }
-    TvDialog({ next() }) {
-        Box(Modifier.fillMaxSize().padding(36.dp), contentAlignment = Alignment.TopEnd) {
-            Column(Modifier.width(500.dp).clip(RoundedCornerShape(16.dp)).background(C.Surface).border(2.dp, C.Accent, RoundedCornerShape(16.dp)).padding(20.dp)) {
-                Text("🔔 New episode in your library", color = C.Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Text(app.sideline.tv.data.MovieInfoService.cleanTitle(cur.series.name).first, color = C.Text, fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
-                Text("S${cur.episode.season} E${cur.episode.number} · ${cur.episode.title}", color = C.Muted, fontSize = 14.sp, maxLines = 2)
-                if (list.size > 1) Text("+ ${list.size - 1} more new " + if (list.size == 2) "episode" else "episodes",
-                    color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 14.dp)) {
-                    Chip("▶ Play now", true, modifier = Modifier.focusRequester(play), onClick = {
-                        next(); app.sideline.tv.player.Play.episode(ctx, cur.episode, cur.series.name, cur.series.seriesId, cur.series.cover)
-                    })
-                    Chip("Later", false, onClick = { next() })
-                }
-            }
-        }
-    }
-}
 
 @Composable
 fun ReminderHost() {

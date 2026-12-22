@@ -189,28 +189,6 @@ private fun Sidebar(tab: Tab, onSelect: (Tab) -> Unit, build: Int) {
     }
 }
 
-/** The current person; OK opens "Who's watching?". */
-@Composable
-private fun ProfileItem(expanded: Boolean) {
-    var open by androidx.compose.runtime.remember { mutableStateOf(false) }
-    val p = app.sideline.tv.data.Profiles.current
-    if (open) ProfilesDialog(onDismiss = { open = false })
-    FocusCard(onClick = { open = true }, shape = RoundedCornerShape(10.dp), scaleOnFocus = 1f,
-        modifier = Modifier.height(48.dp).fillMaxWidth()) { f ->
-        Box(Modifier.matchParentSize().background(if (f) C.Surface2 else Color.Transparent))
-        Row(Modifier.fillMaxSize().padding(horizontal = if (expanded) 10.dp else 0.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center) {
-            ProfileAvatar(p, 30.dp)
-            if (expanded) {
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(p.name, color = if (f) C.Text else C.Muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text("Switch profile", color = C.Faint, fontSize = 11.sp, maxLines = 1)
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun SideItem(t: Tab, selected: Boolean, expanded: Boolean, r: FocusRequester, onClick: () -> Unit) {

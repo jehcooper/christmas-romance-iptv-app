@@ -166,7 +166,6 @@ class Repository(private val prefs: Prefs) {
                 listOfNotNull(
                     if (a.useLive) LoadStep("live:${a.id}", "Live channels · ${a.name}") else null,
                     if (a.useVod) LoadStep("vod:${a.id}", "Movies · ${a.name}") else null,
-                    if (a.useVod) LoadStep("series:${a.id}", "Series · ${a.name}") else null,
                 )
             }
         }
@@ -199,7 +198,8 @@ class Repository(private val prefs: Prefs) {
                     }
                 }
             }
-            val ser = accounts.filter { it.useVod }.map { a ->
+            // No TV series in this app: their lists are never downloaded (faster start, less memory).
+            val ser = accounts.filter { false }.map { a ->
                 async {
                     if (!fromCache) step("series:${a.id}", "working", "downloading…")
                     try {

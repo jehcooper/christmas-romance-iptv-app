@@ -130,10 +130,11 @@ object PhoneRemote {
     private fun search(q: String): JsonObject {
         val words = Discover.norm(q).split(' ').filter { it.isNotBlank() }
         fun hit(name: String): Boolean { val n = Discover.norm(name); return words.isNotEmpty() && words.all { n.contains(it) } }
-        val repo = SidelineApp.repo
-        val movies = repo.movies.value.asSequence().filter { hit(it.name) }.take(25).toList()
-        val series = repo.series.value.asSequence().filter { hit(it.name) }.take(25).toList()
-        val channels = repo.channels.value.asSequence().filter { hit(it.name) }.take(25).toList()
+        // Only Christmas and Romance: movies you have on demand, and the channels showing them (or romance channels).
+        val movies = Cheesy.library.value.asSequence().filter { hit(it.film.title) || hit(it.movie.name) }.map { it.movie }.take(25).toList()
+        val series = emptyList<Series>()
+        val channels = (Cheesy.airings.value.filter { it.isNow }.map { it.channel } + Cheesy.romanceChannels.value)
+            .distinctBy { it.key }.filter { c -> hit(c.name) || Cheesy.airings.value.any { a -> a.channel.key == c.key && a.isNow && hit(a.film.title) } }.take(25)
         return buildJsonObject {
             put("query", q)
             putJsonArray("movies") { movies.forEach { m -> addJsonObject {

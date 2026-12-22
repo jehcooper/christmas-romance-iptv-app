@@ -348,7 +348,6 @@ object Trakt {
 
     fun rate(isTv: Boolean, tmdbId: String, rating: Int) {
         _ratings.value = _ratings.value + (syncKey(isTv, tmdbId) to rating)
-        scope.launch { delay(4000); ForYou.load(force = true) }
         scope.launch {
             try {
                 call("POST", "/sync/ratings", buildJsonObject {
@@ -435,7 +434,6 @@ object Trakt {
         try { syncWatchlist() } catch (_: Exception) {}
         try { syncPlayback() } catch (_: Exception) {}
         try { computeUpNext() } catch (_: Exception) {}
-        try { checkNewEpisodes() } catch (_: Exception) {}
     }
 
     private suspend fun index(): Discover.Index? {

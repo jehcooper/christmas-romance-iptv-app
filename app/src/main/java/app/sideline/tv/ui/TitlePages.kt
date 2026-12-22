@@ -238,18 +238,6 @@ private fun TitlePage(page: Page.Title) {
                             d?.certification?.takeIf { it.isNotBlank() }?.let { RatingBadge(it); Spacer(Modifier.width(10.dp)) }
                             Text(meta.joinToString("  ·  "), color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                         }
-                        // IMDb, Rotten Tomatoes and Metacritic (via your OMDb key).
-                        val imdbId = d?.imdbId
-                        val scores by produceSafe<app.sideline.tv.data.Omdb.Scores?>(null, imdbId) {
-                            value = imdbId?.let { app.sideline.tv.data.Omdb.scores(it) }
-                        }
-                        scores?.takeIf { !it.isEmpty }?.let { sc ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
-                                sc.imdb?.let { ScorePill("IMDb", it, Color(0xFFF5C518), Color.Black) }
-                                sc.rottenTomatoes?.let { ScorePill("Rotten Tomatoes", it, Color(0xFFFA320A), Color.White) }
-                                sc.metacritic?.let { ScorePill("Metacritic", it, Color(0xFF66CC33), Color.Black) }
-                            }
-                        }
                         d?.tagline?.takeIf { it.isNotBlank() }?.let {
                             Text(it, color = C.Muted, fontSize = 15.sp, fontStyle = FontStyle.Italic, modifier = Modifier.padding(top = 8.dp))
                         }
@@ -307,7 +295,7 @@ private fun TitlePage(page: Page.Title) {
                             if (libMovie == null) onTv.firstOrNull()?.let { a ->
                                 if (a.isNow) {
                                     val left = ((a.item.end - System.currentTimeMillis() / 1000) / 60).coerceAtLeast(0)
-                                    Chip("▶  Watch now on ${a.channel.name} · $left min left", true, onClick = { Play.channel(ctx, a.channel) }, modifier = fm("tv"))
+                                    Chip("▶  Watch now on ${a.channel.name} · $left min left", true, onClick = { Play.channel(ctx, a.channel, app.sideline.tv.data.Cheesy.nowChannels(if (a.film.xmas) app.sideline.tv.data.Cheesy.Kind.CHRISTMAS else app.sideline.tv.data.Cheesy.Kind.ROMANCE).ifEmpty { listOf(a.channel) }) }, modifier = fm("tv"))
                                 } else {
                                     val rem by SidelineApp.reminders.list.collectAsState()
                                     val r = rem.firstOrNull { it.channelKey == a.channel.key && it.start == a.item.start }

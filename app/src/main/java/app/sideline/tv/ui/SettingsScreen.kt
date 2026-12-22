@@ -50,10 +50,7 @@ import app.sideline.tv.SidelineApp
 import app.sideline.tv.data.Account
 import app.sideline.tv.data.AccountStatus
 import app.sideline.tv.data.XtreamClient
-import app.sideline.tv.sports.LeagueKind
-import app.sideline.tv.sports.Team
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import app.sideline.tv.sports.Leagues
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -71,8 +68,6 @@ fun SettingsScreen() {
     val channels by SidelineApp.repo.channels.collectAsState()
     var editing by remember { mutableStateOf<Account?>(null) }
     var teamsFor by remember { mutableStateOf<String?>(null) }
-    val confs by SidelineApp.scores.conferences.collectAsState()
-    val favConfs by prefs.favConferences.collectAsState()
     val subsOn by prefs.subsOn.collectAsState()
     val subsLang by prefs.subsLang.collectAsState()
     val osKey by prefs.osKey.collectAsState()
@@ -104,7 +99,7 @@ fun SettingsScreen() {
         item {
             Column {
                 SectionTitle("Set up from your phone")
-                Text("Scan a QR code and change everything here (accounts, sports, channels, categories, keys, guide, display) " +
+                Text("Scan a QR code and change everything here (accounts, channels, categories, keys, guide, display) " +
                     "with your phone's keyboard.", color = C.Muted, fontSize = 14.sp)
                 Spacer(Modifier.height(8.dp))
                 Chip("📱 Set up from phone", false, onClick = { phoneOpen = true })
@@ -214,7 +209,6 @@ fun SettingsScreen() {
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Chip(if (tmdbKey.isBlank()) "Add TMDB key" else "TMDB: key saved", false, onClick = { editTmdb = true })
-                    Chip(if (omdbKey.isBlank()) "Add OMDb key (IMDb ratings)" else "OMDb: key saved", false, onClick = { editOmdb = true })
                 }
                 Text("IMDb ratings on series tiles come from OMDb (free key, 1,000 lookups a day; results are saved for a week). " +
                     "Without it, tiles show your provider's own score marked ★.", color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
@@ -344,8 +338,6 @@ fun SettingsScreen() {
     }
 
     editing?.let { a -> AccountEditor(a, isNew = accounts.none { it.id == a.id }, onDone = { editing = null }) }
-    teamsFor?.let { id -> TeamPicker(id) { teamsFor = null } }
-    if (editOs) OpenSubtitlesEditor { editOs = false }
     manageCats?.let { k -> if (k == "channels") HiddenChannels { manageCats = null } else CategoryManager(k) { manageCats = null } }
     if (editTmdb) KeyEditor(
         "TMDB (The Movie Database)",
@@ -362,17 +354,11 @@ fun SettingsScreen() {
         prefs.youtubeKey.value, { prefs.setYoutubeKey(it) }) { editYoutube = false }
     if (phoneOpen) BackupDialog(setup = true) { phoneOpen = false }
     if (speedTest) SpeedTestDialog { speedTest = false }
-    leagueOptsFor?.let { LeagueOptionsDialog(it) { leagueOptsFor = null } }
     if (editGuideUrl) KeyEditor(
         "Custom TV guide (XMLTV)",
         "Paste the address of an XMLTV guide (.xml or .xml.gz). Channels are matched by their guide id, so it must use the same ids as your provider. Catch-up from this guide may be off by the time-zone difference.",
         "Guide address (http…)", prefs.guideUrl.value, { prefs.setGuideUrl(it); prefs.setGuideSource("custom"); app.sideline.tv.data.FullGuide.load(force = true) },
     ) { editGuideUrl = false }
-    if (editOmdb) KeyEditor(
-        "OMDb (IMDb ratings)",
-        "Free key: go to omdbapi.com → API Key → choose FREE, enter your email, and click the activation link they send. Then paste the key here.",
-        "OMDb API key", prefs.omdbKey.value, { prefs.setOmdbKey(it) },
-    ) { editOmdb = false }
 }
 
 /**
@@ -484,91 +470,7 @@ private fun AccountEditor(start: Account, isNew: Boolean, onDone: () -> Unit) {
     }
 }
 
-@Composable
-private fun TeamPicker(leagueId: String, onDone: () -> Unit) {
-    val prefs = SidelineApp.prefs
-    val teamsMap by SidelineApp.scores.teams.collectAsState()
-    val fav by prefs.favTeams.collectAsState()
-    val league = Leagues.byId(leagueId)
-    val confs by SidelineApp.scores.conferences.collectAsState()
-    SafeEffect(leagueId) { SidelineApp.scores.loadTeams(leagueId) }
-    TvDialog(onDone) {
-    Box(Modifier.fillMaxSize().background(C.Bg)) {
-        Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 32.dp)) {
-            Text("${league?.name ?: ""} teams", color = C.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Text("Select to add or remove. Press Back when done.", color = C.Muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 12.dp))
-            val teams = teamsMap[leagueId]
-            if (teams == null) { Text("Loading teams…", color = C.Muted); return@Column }
-            if (teams.isEmpty()) { Text("Couldn't load teams right now. Try again later.", color = C.Muted); return@Column }
-            // College football: show teams under their conference headings.
-            val sections: List<Pair<String, List<Team>>> =
-                if (leagueId == "ncaaf" && confs.any { it.teams.isNotEmpty() }) confs.filter { it.teams.isNotEmpty() }.map { it.name to it.teams }
-                else listOf("" to teams)
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(200.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 60.dp),
-            ) {
-                sections.forEach { (title, list) ->
-                    if (title.isNotBlank()) item(key = "h-$title", span = { GridItemSpan(maxLineSpan) }) {
-                        Text(title, color = C.Accent, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-                    }
-                    items((list).distinctBy { "$title-${it.id}" }, key = { "$title-${it.id}" }) { t ->
-                        val on = "$leagueId|${t.id}" in fav
-                        FocusCard(onClick = {
-                            Confirm.ask(if (on) "Remove ${t.name} from your teams?" else "Add ${t.name} to your teams?",
-                                yes = if (on) "Remove" else "Add", destructive = on) { prefs.toggleTeam(leagueId, t.id) }
-                        }, modifier = Modifier.height(72.dp)) { _ ->
-                            Row(
-                                Modifier.fillMaxSize().background(if (on) C.hex(t.color).copy(alpha = 0.45f) else C.Surface).padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                AsyncImage(model = t.logo, contentDescription = null, modifier = Modifier.size(44.dp))
-                                Spacer(Modifier.width(10.dp))
-                                Text(t.name, color = C.Text, fontSize = 14.sp, maxLines = 2, modifier = Modifier.weight(1f))
-                                if (on) Text("★", color = C.Gold, fontSize = 18.sp)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    }
-}
 
-@Composable
-private fun OpenSubtitlesEditor(onDone: () -> Unit) {
-    val prefs = SidelineApp.prefs
-    var key by remember { mutableStateOf(prefs.osKey.value) }
-    var user by remember { mutableStateOf(prefs.osUser.value) }
-    var pass by remember { mutableStateOf(prefs.osPass.value) }
-    val firstField = remember { FocusRequester() }
-    SafeEffect(Unit) { delay(200); try { firstField.requestFocus() } catch (_: Exception) {} }
-    TvDialog(onDone) {
-        Box(Modifier.fillMaxSize().background(C.Bg.copy(alpha = 0.96f)), contentAlignment = Alignment.Center) {
-            LazyColumn(
-                Modifier.width(720.dp).clip(RoundedCornerShape(18.dp)).background(C.Surface),
-                contentPadding = PaddingValues(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item { Text("OpenSubtitles", color = C.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
-                item {
-                    Text("Get a free key: sign up at opensubtitles.com, then open your profile → API consumers → New consumer, and copy the API key.",
-                        color = C.Muted, fontSize = 14.sp)
-                }
-                item { Field("API key (required)", key, { key = it.trim() }, modifier = Modifier.focusRequester(firstField)) }
-                item { Field("Username (optional, raises the daily limit to 20)", user, { user = it.trim() }) }
-                item { Field("Password (optional)", pass, { pass = it }, secret = true) }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Chip("Save", true, onClick = { prefs.setOpenSubtitles(key, user, pass); onDone() })
-                        Chip("Cancel", false, onClick = onDone)
-                    }
-                }
-            }
-        }
-    }
-}
 
 /** Tick/untick categories to show or hide them. */
 @Composable
@@ -777,37 +679,6 @@ internal fun QrCode(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** On/off choices for one followed league. */
-@Composable
-private fun LeagueOptionsDialog(leagueId: String, onDone: () -> Unit) {
-    val prefs = SidelineApp.prefs
-    val opts by prefs.leagueOpts.collectAsState()
-    val l = Leagues.byId(leagueId)
-    val first = remember { FocusRequester() }
-    SafeEffect(Unit) { delay(200); try { first.requestFocus() } catch (_: Exception) {} }
-    TvDialog(onDone) {
-        Box(Modifier.fillMaxSize().background(C.Bg.copy(alpha = 0.96f)), contentAlignment = Alignment.Center) {
-            Column(Modifier.width(620.dp).clip(RoundedCornerShape(18.dp)).background(C.Surface).padding(28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Follow ${l?.name ?: leagueId}", color = C.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                val choices = listOf(
-                    Triple("standings", "League table on Home", "Live standings with 'if it ended now' moves"),
-                    Triple("live", "Its live games on Home", "Shown in the My Teams & followed games row"),
-                    Triple("popups", "Score pop-ups for all its games", "Start, score and final pop-ups (no score pop-ups for basketball)"),
-                )
-                choices.forEachIndexed { i, (key, label, help) ->
-                    val on = "$leagueId|$key" in opts
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Chip(if (on) "✓ $label" else label, on, onClick = { prefs.toggleLeagueOpt(leagueId, key) },
-                            modifier = if (i == 0) Modifier.focusRequester(first) else Modifier)
-                        Spacer(Modifier.width(12.dp))
-                        Text(help, color = C.Faint, fontSize = 12.sp)
-                    }
-                }
-                Chip("Done", false, onClick = onDone)
-            }
-        }
-    }
-}
 
 /** Trakt sign-in: shows a code to enter at trakt.tv/activate (QR opens the page), then waits. */
 @Composable

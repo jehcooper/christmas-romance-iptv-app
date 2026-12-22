@@ -80,9 +80,10 @@ val Serif = FontFamily(
 @Composable
 fun Decorations(look: Look, modifier: Modifier = Modifier) {
     val t = rememberInfiniteTransition(label = "deco")
-    val phase by t.animateFloat(0f, 1f, infiniteRepeatable(tween(24_000, easing = LinearEasing)), label = "phase")
-    val flakes = remember { List(if (look.kind == Cheesy.Kind.CHRISTMAS) 46 else 16) { i -> Triple(rnd(i, 1), rnd(i, 2), rnd(i, 3)) } }
+    val phaseState = t.animateFloat(0f, 1f, infiniteRepeatable(tween(24_000, easing = LinearEasing)), label = "phase")
+    val flakes = remember { List(if (look.kind == Cheesy.Kind.CHRISTMAS) 40 else 14) { i -> Triple(rnd(i, 1), rnd(i, 2), rnd(i, 3)) } }
     Canvas(modifier.fillMaxSize()) {
+        val phase = phaseState.value
         flakes.forEachIndexed { i, (x0, y0, s) ->
             val speed = 0.6f + s * 0.8f
             if (look.kind == Cheesy.Kind.CHRISTMAS) {
@@ -122,9 +123,10 @@ fun DrawScope.ornament(c: Offset, r: Float, fill: Color?, ring: Color) {
 @Composable
 fun Garland(look: Look, modifier: Modifier = Modifier) {
     val t = rememberInfiniteTransition(label = "garland")
-    val tw by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2400), RepeatMode.Reverse), label = "tw")
-    val colors = listOf(Color(0xFFE8473F), Color(0xFFF2C14E), Color(0xFF4FB477), Color(0xFF5AA9E6), Color(0xFFF2F2EA))
+    val twState = t.animateFloat(0f, 1f, infiniteRepeatable(tween(2400), RepeatMode.Reverse), label = "tw")
+    val colors = remember { listOf(Color(0xFFE8473F), Color(0xFFF2C14E), Color(0xFF4FB477), Color(0xFF5AA9E6), Color(0xFFF2F2EA)) }
     Canvas(modifier.fillMaxWidth().height(22.dp)) {
+        val tw = twState.value
         drawLine(Color(0xFF2F4A3B).copy(alpha = if (look.kind == Cheesy.Kind.CHRISTMAS) 1f else 0f), Offset(0f, 3f), Offset(size.width, 3f), 3f)
         val n = 48
         for (i in 0 until n) {

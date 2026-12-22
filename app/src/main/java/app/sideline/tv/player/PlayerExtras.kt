@@ -16,52 +16,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.sideline.tv.sports.Game
 import app.sideline.tv.ui.C
 import app.sideline.tv.ui.GamecastView
 import app.sideline.tv.ui.rememberGamecast
 
-/** See-through Gamecast on the right while a game is on (Menu shows/hides it). */
-@Composable
-fun StatsPanel(g: Game) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-        Column(
-            Modifier.fillMaxHeight().width(460.dp).background(Color(0x99000000)).padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 16.dp)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            GamecastView(g, compact = true)
-            Text("Menu: hide stats · Hold Menu: other games", color = C.Faint, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
-        }
-    }
-}
 
-/** "Catch me up" when you join a game already under way. */
-@Composable
-fun CatchUpCard(g: Game) {
-    val cast = rememberGamecast(g)
-    Box(Modifier.fillMaxSize().padding(36.dp), contentAlignment = Alignment.TopStart) {
-        Column(
-            Modifier.width(560.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xE6101620))
-                .border(2.dp, C.Accent, RoundedCornerShape(16.dp)).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text("CATCH ME UP", color = C.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-            Text("${g.away?.abbr} ${g.away?.score}  –  ${g.home?.score} ${g.home?.abbr}", color = C.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Text(cast?.status?.takeIf { it.isNotBlank() } ?: g.detail, color = C.Live, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            val events = cast?.timeline.orEmpty().filter { it.kind == app.sideline.tv.sports.Gamecast.Kind.SCORE }.reversed()
-            if (events.isNotEmpty()) {
-                Text("SO FAR", color = C.Faint, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
-                events.takeLast(6).forEach { e ->
-                    Text(listOf(e.period, e.clock, e.team).filter { it.isNotBlank() }.joinToString(" ") + " · " + e.text,
-                        color = C.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            cast?.stats?.take(3)?.forEach { s -> Text("${s.label}: ${s.away} – ${s.home}", color = C.Muted, fontSize = 13.sp) }
-            cast?.homeWinPct?.let { Text("Win probability: ${g.home?.abbr} ${"%.0f".format(it)}%", color = C.Muted, fontSize = 13.sp) }
-            Text("OK or Back to close", color = C.Faint, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
-        }
-    }
-}
 
 /** "OK  Skip intro" style prompt at the bottom right. */
 @Composable

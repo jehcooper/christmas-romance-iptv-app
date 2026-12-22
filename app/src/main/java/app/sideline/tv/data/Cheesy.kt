@@ -36,7 +36,10 @@ object Cheesy {
         val id: String, val title: String, val year: Int?, val poster: String?, val backdrop: String?,
         val genres: Set<Int>, val popularity: Double, val score: Double?, val overview: String,
         val xmas: Boolean, val romance: Boolean,
+        /** Theme letters from TMDB keywords: S small town, R royal, W wedding, V Valentine's Day. */
+        val themes: String = "",
     ) {
+        fun has(theme: Char) = theme in themes
         fun isKind(k: Kind) = if (k == Kind.CHRISTMAS) xmas else romance
         fun toTitle() = Discover.Title(id, false, title, year?.toString() ?: "", overview, poster, backdrop, score,
             genres.map { it.toString() }, popularity)
@@ -145,9 +148,12 @@ object Cheesy {
 
     fun libFilm(id: String): LibFilm? = libById[id]
     fun libFilmForMovie(m: Movie): LibFilm? = libByMovie[m.key]
-    fun airingsFor(id: String): List<Airing> = _airings.value.filter { it.film.id == id }
+    @Volatile private var airById: Map<String, List<Airing>> = emptyMap()
+    fun airingsFor(id: String): List<Airing> = airById[id].orEmpty()
     /** Something you can watch: on demand, or coming up on TV. */
-    fun watchable(id: String): Boolean = id in libById || _airings.value.any { it.film.id == id }
+    fun watchable(id: String): Boolean = id in libById || id in airById
+    /** Channels showing a film of this kind right now (for the player's channel list and ▲▼). */
+    fun nowChannels(k: Kind): List<Channel> = _airings.value.filter { it.isNow && it.film.isKind(k) }.map { it.channel }.distinctBy { it.key }
     fun kindsOf(id: String): Set<Kind> = (films[id] ?: libById[id]?.film)?.let { f ->
         buildSet { if (f.xmas) add(Kind.CHRISTMAS); if (f.romance) add(Kind.ROMANCE) }
     } ?: emptySet()
@@ -156,7 +162,7 @@ object Cheesy {
         scope.launch {
             loadDb()
             match()
-            if (films.isEmpty() || System.currentTimeMillis() - builtAt > 14L * 24 * 3600_000) {
+            if (films.isEmpty() || builtAt == 0L || System.currentTimeMillis() - builtAt > 14L * 24 * 3600_000) {
                 delay(15_000)   // let the library load first
                 build()
             }
@@ -165,7 +171,8 @@ object Cheesy {
         }
         // Re-match whenever the library, the channels or the TV guide change.
         scope.launch {
-            combine(app.sideline.tv.SidelineApp.repo.movies, app.sideline.tv.SidelineApp.repo.channels, FullGuide.version) { _, _, _ -> Unit }
+            combine(app.sideline.tv.SidelineApp.repo.movies, app.sideline.tv.SidelineApp.repo.channels, FullGuide.version,
+                app.sideline.tv.SidelineApp.prefs.hiddenCats) { _, _, _, _ -> Unit }
                 .collect { delay(2_000); match() }
         }
         // Keeps "On TV now" fresh (programmes end, new ones start).
@@ -188,12 +195,17 @@ object Cheesy {
             val m = HashMap<String, Film>()
             f.bufferedReader().useLines { lines ->
                 lines.forEachIndexed { i, l ->
-                    if (i == 0) { builtAt = l.removePrefix("#").trim().toLongOrNull() ?: 0L; return@forEachIndexed }
+                    if (i == 0) {
+                        // "#<time>|v2": lists from before the theme rows (no |v2) are rebuilt once.
+                        val h = l.removePrefix("#").trim()
+                        builtAt = if (h.endsWith("|v$DB_VERSION")) h.substringBefore('|').toLongOrNull() ?: 0L else 0L
+                        return@forEachIndexed
+                    }
                     val c = l.split('\t')
                     if (c.size < 11) return@forEachIndexed
                     m[c[0]] = Film(c[0], c[1], c[2].toIntOrNull(), c[3].ifBlank { null }, c[4].ifBlank { null },
                         c[5].split(',').mapNotNull { it.toIntOrNull() }.toSet(), c[6].toDoubleOrNull() ?: 0.0, c[7].toDoubleOrNull(),
-                        c[10], c[8] == "1", c[9] == "1")
+                        c[10], c[8] == "1", c[9] == "1", c.getOrNull(11) ?: "")
                 }
             }
             setFilms(m)
@@ -212,11 +224,11 @@ object Cheesy {
     private fun saveDb(m: Map<String, Film>) {
         val tmp = File(dir, "films.tsv.part")
         tmp.bufferedWriter().use { w ->
-            w.write("#$builtAt\n")
+            w.write("#$builtAt|v$DB_VERSION\n")
             for (f in m.values) {
                 w.write(listOf(f.id, clean(f.title), f.year?.toString() ?: "", f.poster ?: "", f.backdrop ?: "", f.genres.joinToString(","),
                     "%.2f".format(java.util.Locale.US, f.popularity), f.score?.let { "%.1f".format(java.util.Locale.US, it) } ?: "",
-                    if (f.xmas) "1" else "0", if (f.romance) "1" else "0", clean(f.overview).take(400)).joinToString("\t"))
+                    if (f.xmas) "1" else "0", if (f.romance) "1" else "0", clean(f.overview).take(300), f.themes).joinToString("\t"))
                 w.write("\n")
             }
         }
@@ -226,9 +238,18 @@ object Cheesy {
     private fun img(p: String?, size: String) = p?.takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/$size$it" }
 
     /** All pages of one TMDB discover list (at most 500 pages, TMDB's own limit). */
-    private suspend fun discoverAll(params: Map<String, String>, gate: Semaphore, label: String): List<kotlinx.serialization.json.JsonObject> {
+    private const val DB_VERSION = 2
+    private val THEME_NAMES = mapOf('S' to "small town", 'R' to "royal", 'W' to "wedding", 'V' to "Valentine's Day")
+    private val THEMES = listOf(
+        Triple('S', listOf("small town", "hometown"), setOf("small town", "small town life", "small-town", "small town america", "hometown", "return to hometown", "returning home", "country town")),
+        Triple('R', listOf("royalty", "prince", "princess", "royal"), setOf("royalty", "prince", "princess", "royal family", "royal wedding", "fictional kingdom", "monarchy", "king", "queen", "crown prince")),
+        Triple('W', listOf("wedding", "bride"), setOf("wedding", "wedding planner", "bride", "bridesmaid", "marriage proposal", "wedding dress", "wedding ceremony", "engagement", "groom")),
+        Triple('V', listOf("valentine"), setOf("valentine's day", "valentine", "valentines day")),
+    )
+
+    private suspend fun discoverAll(params: Map<String, String>, gate: Semaphore, label: String, maxPages: Int = 500): List<kotlinx.serialization.json.JsonObject> {
         val first = Tmdb.get("discover/movie", params + mapOf("page" to "1", "include_adult" to "false")) ?: return emptyList()
-        val pages = (first.s("total_pages")?.toIntOrNull() ?: 1).coerceIn(1, 500)
+        val pages = (first.s("total_pages")?.toIntOrNull() ?: 1).coerceIn(1, maxPages)
         val out = java.util.Collections.synchronizedList(ArrayList<kotlinx.serialization.json.JsonObject>())
         first["results"].arr()?.mapNotNull { it.obj() }?.let { out.addAll(it) }
         var done = 1
@@ -276,7 +297,7 @@ object Cheesy {
             fun film(o: kotlinx.serialization.json.JsonObject, xmas: Boolean, romance: Boolean): Film? {
                 val id = o.s("id") ?: return null
                 return Film(id, o.s("title") ?: o.s("original_title") ?: return null, (o.s("release_date") ?: "").take(4).toIntOrNull(),
-                    img(o.s("poster_path"), "w342"), img(o.s("backdrop_path"), "w1280"),
+                    img(o.s("poster_path"), "w342"), img(o.s("backdrop_path"), "w780"),
                     o["genre_ids"].arr()?.mapNotNull { it.s()?.toIntOrNull() }?.toSet() ?: emptySet(),
                     o.s("popularity")?.toDoubleOrNull() ?: 0.0, o.s("vote_average")?.toDoubleOrNull()?.takeIf { it > 0 }, o.s("overview") ?: "",
                     xmas, romance)
@@ -289,6 +310,15 @@ object Cheesy {
                 f.genres.any { it == G_COMEDY || it == G_TVMOVIE || it == G_FAMILY } &&
                 f.genres.none { it == G_HORROR || it == G_WAR || (!thrillers.value && (it == G_THRILLER || it == G_CRIME || it == G_MYSTERY)) }) m[id] = f.copy(romance = true)
             if (m.size < 50) throw RuntimeException(Tmdb.lastError.value ?: "TMDB sent back too little (${m.size} films)")
+            // Theme rows: small town, royal, wedding, Valentine's Day (TMDB keywords on films already in the list).
+            for ((letter, searchWords, names) in THEMES) {
+                val ids = searchWords.flatMap { w -> try { TmdbApi.keywords(w) } catch (_: Exception) { emptyList() } }
+                    .filter { it.name.lowercase() in names }.map { it.id }.distinct()
+                if (ids.isEmpty()) continue
+                val hits = discoverAll(mapOf("with_keywords" to ids.joinToString("|"), "without_genres" to bad, "sort_by" to "popularity.desc"), gate,
+                    "themes (${THEME_NAMES[letter]})", maxPages = 80)
+                for (o in hits) { val id = o.s("id") ?: continue; m[id]?.let { f -> if (letter !in f.themes) m[id] = f.copy(themes = f.themes + letter) } }
+            }
             builtAt = System.currentTimeMillis()
             saveDb(m)
             setFilms(m)
@@ -335,7 +365,9 @@ object Cheesy {
             val unsureList = ArrayList<LibFilm>()
             val movies = repo.movies.value
             val no = rejected.value
+            val hiddenCats = app.sideline.tv.SidelineApp.prefs.hiddenCats.value
             for (mv in movies) {
+                if ("vod:${mv.accountId}:${mv.categoryId}" in hiddenCats) continue
                 val hand = byHand[mv.key]
                 if (hand == null && mv.key in no) continue
                 val res: Pair<Film, Boolean>? = when {
@@ -372,8 +404,10 @@ object Cheesy {
         val hide = hidden.value
         val now = System.currentTimeMillis() / 1000
         val cats = repo.liveCategories.value.associate { "${it.accountId}:${it.id}" to it.name }
+        val hiddenCats = app.sideline.tv.SidelineApp.prefs.hiddenCats.value
         val chans = repo.channels.value.filter { c ->
-            !onlyUsCaUk.value || usCaUk(c, cats["${c.accountId}:${c.categoryId}"] ?: "")
+            "live:${c.accountId}:${c.categoryId}" !in hiddenCats &&
+                (!onlyUsCaUk.value || usCaUk(c, cats["${c.accountId}:${c.categoryId}"] ?: ""))
         }
         val out = ArrayList<Airing>()
         val seen = HashSet<String>()
@@ -389,7 +423,9 @@ object Cheesy {
                 out += Airing(f, c, p)
             }
         }
-        _airings.value = out.sortedBy { it.item.start }
+        val sorted = out.sortedBy { it.item.start }
+        airById = sorted.groupBy { it.film.id }
+        _airings.value = sorted
         _romanceChannels.value = chans.filter { RX_ROMANCE_CH.containsMatchIn(it.baseName) }
             .distinctBy { normalizeChannelName(it.baseName) }.take(30)
         _status.value = _status.value.copy(channelsScanned = repo.channels.value.size, channelsUsCaUk = chans.size, airings = out.size)

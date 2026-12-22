@@ -7,7 +7,6 @@ import app.sideline.tv.data.Net
 import app.sideline.tv.data.Prefs
 import app.sideline.tv.data.Repository
 import app.sideline.tv.data.WatchProgress
-import app.sideline.tv.sports.ScoreWatcher
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
@@ -26,23 +25,20 @@ class SidelineApp : Application(), ImageLoaderFactory {
         Net.cacheDir = filesDir.resolve("xtream")
         prefs = Prefs(this)
         step("theme") { app.sideline.tv.ui.Themes.set(prefs.theme.value); app.sideline.tv.ui.Fonts.set(prefs.font.value) }
-        step("ratings") { app.sideline.tv.data.Omdb.init(this) }
         step("cheesy settings") { app.sideline.tv.data.Cheesy.init(this) }
         repo = Repository(prefs)
         prefs.onChannelEdit = { repo.applyEdits() }
-        scores = ScoreWatcher(prefs)
         progress = WatchProgress(this)
         reminders = app.sideline.tv.data.Reminders(this)
         step("reminders") { reminders.start() }
         step("load channels") { if (prefs.accounts.value.isNotEmpty()) repo.refresh() }
-        // No sports in this app: the score watcher is never started.
         step("Christmas & Romance") { app.sideline.tv.data.Cheesy.start() }
         step("watching") { app.sideline.tv.data.CheesyWatch.start(); app.sideline.tv.data.CheesyWatch.startLists() }
         step("discover") { app.sideline.tv.data.Discover.startWarming(repo) }
         step("Trakt") { app.sideline.tv.data.Trakt.start() }
         step("phone remote") { app.sideline.tv.data.PhoneRemote.start(this) }
 
-        // Track whether any of our screens is showing, so score polling pauses when the app is in the background.
+        // Track whether any of our screens is showing, for the parts that only run while the app is open.
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private var started = 0
             override fun onActivityStarted(a: Activity) { started++; foreground = true }
@@ -72,7 +68,6 @@ class SidelineApp : Application(), ImageLoaderFactory {
         lateinit var ctx: android.content.Context
         lateinit var prefs: Prefs
         lateinit var repo: Repository
-        lateinit var scores: ScoreWatcher
         lateinit var progress: WatchProgress
         lateinit var reminders: app.sideline.tv.data.Reminders
         @Volatile var foreground: Boolean = false
