@@ -173,6 +173,7 @@ private fun DiagnosticsSection() {
             add("${ok(token.isNotBlank())} Trakt: " + if (token.isNotBlank()) "connected" + (if (user.isNotBlank()) " as $user" else "") else "not connected")
             add("${ok(FullGuide.loaded)} TV guide: $guide")
             add("${ok(st.dbBuilt > 0 && st.error == null)} Movie list: ${st.db}" + (st.error?.let { " · $it" } ?: ""))
+            add("${ok(!app.sideline.tv.data.CheesyTags.status.value.startsWith("Couldn"))} Find a Movie: ${app.sideline.tv.data.CheesyTags.status.value}")
             add("${ok(problems.none { it.kind.startsWith("Crash") })} Problem log: ${problems.size} recorded")
         }
         rows.forEach { Text(it, color = if (it.startsWith("✗")) C.Gold else C.Text, fontSize = 14.sp) }
@@ -202,6 +203,7 @@ fun buildReport(ctx: android.content.Context): String {
         append("Channels ${st.channelsScanned} (US/CA/UK ${st.channelsUsCaUk}) · Guide: ${FullGuide.status.value}\n")
         append("Library ${st.libChecked} · Xmas ${st.libChristmas} · Rom ${st.libRomance} · Unsure ${st.libUnsure} · On TV ${st.airings}\n")
         append("List: ${st.db}, ${st.dbChristmas}/${st.dbRomance}, built ${fmt(st.dbBuilt)}" + (st.error?.let { " · ERR $it" } ?: "") + "\n")
+        append("Find: ${app.sideline.tv.data.CheesyTags.status.value}\n")
         append("TMDB: " + (if (!app.sideline.tv.data.Tmdb.configured) "no key" else app.sideline.tv.data.Tmdb.lastError.value ?: "OK") + "\n")
         append("Trakt: " + (if (prefs.traktToken.value.isBlank()) "not connected" else "connected ${prefs.traktUser.value}") + "\n")
         val p = CrashLog.entries.value

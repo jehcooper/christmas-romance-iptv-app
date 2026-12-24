@@ -424,6 +424,10 @@ fun FindMovie(look: Look, onClose: () -> Unit) {
     val progress by app.sideline.tv.data.CheesyTags.progress.collectAsState()
     val savedMap by app.sideline.tv.data.CheesyTags.saved.collectAsState()
     val ix = idxMap[k]
+    val sortStatus by app.sideline.tv.data.CheesyTags.status.collectAsState()
+    val libNow by Cheesy.library.collectAsState()
+    // Opened with nothing sorted but movies in the library: sort now instead of showing an empty page.
+    SafeEffect(ix?.films?.size, libNow.size) { if ((ix?.films?.isEmpty() != false) && libNow.isNotEmpty()) app.sideline.tv.data.CheesyTags.refreshNow() }
     val sel = FindState.sel[k].orEmpty()
     var more by FindState.more
     var note by remember { mutableStateOf("") }
@@ -469,7 +473,10 @@ fun FindMovie(look: Look, onClose: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(start = 8.dp, top = 12.dp)) {
                             Text("${matched.size} movie" + (if (matched.size == 1) "" else "s") + " match", color = look.accent, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold,
                                 modifier = Modifier.padding(end = 12.dp))
-                            Chip("🎲  Surprise me", matched.isNotEmpty(), onClick = { matched.randomOrNull()?.let { openFilm(it) } }, modifier = Modifier.focusRequester(first))
+                            Chip("🎲  Surprise me", matched.isNotEmpty(), onClick = {
+                                val f = matched.randomOrNull()
+                                if (f != null) openFilm(f) else note = "Nothing to pick from yet. " + sortStatus
+                            }, modifier = Modifier.focusRequester(first))
                             if (sel.isNotEmpty()) {
                                 Chip("💾  Save these choices", false, onClick = {
                                     val name = sel.mapNotNull { labelOf[it] }.joinToString(" · ").take(48)
@@ -482,7 +489,8 @@ fun FindMovie(look: Look, onClose: () -> Unit) {
                         if (note.isNotBlank()) Text(note, color = look.accent, fontSize = 15.sp, modifier = Modifier.padding(start = 8.dp, top = 6.dp))
                         progress?.let { Text("Still learning about your movies (studios, cast, running times) · $it", color = look.muted, fontSize = 14.sp,
                             modifier = Modifier.padding(start = 8.dp, top = 6.dp)) }
-                        if (ix == null) Text("Getting your movies ready…", color = look.muted, fontSize = 17.sp, modifier = Modifier.padding(8.dp))
+                        if (ix == null || ix.films.isEmpty()) Text(if (libNow.isEmpty()) "Getting your movies ready…" else "Sorting your movies into groups… ($sortStatus)",
+                            color = look.muted, fontSize = 17.sp, modifier = Modifier.padding(8.dp))
                     }
                 }
                 val saved = savedMap[k].orEmpty()

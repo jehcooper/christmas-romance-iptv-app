@@ -76,7 +76,7 @@ object CheesyTags {
             combine(Cheesy.version, Trakt.watchedMovies, Trakt.ratings) { _, _, _ -> Unit }.collect {
                 delay(1_500)
                 rebuildIndex()
-                fetchMissing()
+                if (!fetching) scope.launch { fetchMissing() }
             }
         }
     }
@@ -128,7 +128,7 @@ object CheesyTags {
             val gate = Semaphore(5)
             var done = 0
             coroutineScope {
-                ids.chunked(60).forEach { chunk ->
+                ids.chunked(60).forEachIndexed { ci, chunk ->
                     chunk.map { id ->
                         async {
                             gate.withPermit {
@@ -150,7 +150,7 @@ object CheesyTags {
                         }
                     }.awaitAll()
                     // Re-sort every 300 films (sorting reads every description, so not after each one).
-                    if (done % 300 < 60) { save(); rebuildIndex() }
+                    if (ci % 5 == 4) { save(); rebuildIndex() }
                 }
             }
         } finally {
@@ -210,6 +210,8 @@ object CheesyTags {
         val mountain = rx("ski", "skiing", "mountain", "mountains", "lodge", "cabin", "chalet", "alps", "colorado", "vermont", "aspen", "alaska", "slopes")
         val europe = rx("castle", "europe", "european", "paris", "london", "ireland", "irish", "scotland", "scottish", "italy", "italian", "germany", "german", "england", "english countryside", "austria", "vienna", "prague", "kingdom")
         val beach = rx("beach", "tropical", "hawaii", "island", "florida", "caribbean", "cruise", "seaside", "coastal")
+        val valentine = rx("valentine", "valentine's", "valentines")
+        val northPole = rx("north pole")
         val heart = rx("grief", "grieving", "loss", "lost (her|his)", "late (wife|husband|mother|father|mom|dad)", "terminal", "passed away", "hospital", "healing", "illness", "cancer", "orphan", "foster")
         val all = buildList {
             // Studio
@@ -240,7 +242,7 @@ object CheesyTags {
             add(t("sl-baking", "Baking & cooking", Group.STORY) { f, e, s -> f.has('B') || baking.containsMatchIn(s) || kw(e, "baking", "cooking", "chef", "bakery") })
             add(t("sl-santa", "Santa & the North Pole", Group.STORY, Cheesy.Kind.CHRISTMAS) { f, e, s -> f.has('K') || santa.containsMatchIn(s) || kw(e, "santa claus", "north pole", "elf") })
             add(t("sl-snowed", "Snowed in", Group.STORY) { f, e, s -> f.has('N') || snowed.containsMatchIn(s) || kw(e, "snowed in", "snowstorm", "blizzard") })
-            add(t("sl-valentine", "Valentine's Day", Group.STORY, Cheesy.Kind.ROMANCE) { f, e, s -> f.has('V') || rx("valentine", "valentine's").containsMatchIn(s) || kw(e, "valentine's day") })
+            add(t("sl-valentine", "Valentine's Day", Group.STORY, Cheesy.Kind.ROMANCE) { f, e, s -> f.has('V') || valentine.containsMatchIn(s) || kw(e, "valentine's day") })
             // Your history
             add(t("hs-new", "Not seen yet", Group.HISTORY) { f, _, _ -> f.id !in Trakt.watchedMovies.value })
             add(t("hs-loved", "Loved it (4–5)", Group.HISTORY) { f, _, _ -> CheesyWatch.rating(f.id) >= 4 })
@@ -255,7 +257,7 @@ object CheesyTags {
             add(t("se-farm", "Farms & ranches", Group.SETTING) { f, e, s -> f.has('C') || farm.containsMatchIn(s) || kw(e, "ranch", "farm", "cowboy", "christmas tree farm") })
             add(t("se-inn", "Inns & B&Bs", Group.SETTING) { f, e, s -> f.has('I') || inn.containsMatchIn(s) || kw(e, "inn", "bed and breakfast", "hotel") })
             add(t("se-beach", "Beach Christmas", Group.SETTING) { _, e, s -> beach.containsMatchIn(s) || kw(e, "beach", "hawaii", "island", "tropical") })
-            add(t("se-northpole", "North Pole", Group.SETTING, Cheesy.Kind.CHRISTMAS) { _, e, s -> rx("north pole").containsMatchIn(s) || kw(e, "north pole") })
+            add(t("se-northpole", "North Pole", Group.SETTING, Cheesy.Kind.CHRISTMAS) { _, e, s -> northPole.containsMatchIn(s) || kw(e, "north pole") })
             // Era
             add(t("er-gold", "Golden oldies (before 1970)", Group.ERA) { f, _, _ -> (f.year ?: 3000) < 1970 })
             add(t("er-7090", "'70s – '90s", Group.ERA) { f, _, _ -> (f.year ?: 0) in 1970..1999 })
@@ -292,17 +294,36 @@ object CheesyTags {
     /** The films of a tag (for the home rows), or null before the index is ready. */
     fun members(k: Cheesy.Kind, tagId: String): Set<String>? = _index.value[k]?.members?.get(tagId)
 
+    private val _status = MutableStateFlow("Not sorted yet")
+    /** "Sorted 1,512 Christmas and 2,034 Romance movies at 5:50 AM", or what went wrong. */
+    val status: StateFlow<String> = _status
+
+    /** Sorts again now (Find a Movie calls this when it opens with nothing in it). */
+    fun refreshNow() { scope.launch { rebuildIndex() } }
+
     @Synchronized private fun rebuildIndex() {
         try {
             val pool = (Cheesy.library.value.map { it.film } + Cheesy.airings.value.map { it.film }).distinctBy { it.id }
             val out = HashMap<Cheesy.Kind, Index>()
+            val allTags = try { tags } catch (e: Throwable) {
+                CrashLog.skipped(e as? Exception ?: RuntimeException(e), "setting up Find a Movie's choices")
+                _status.value = "Couldn't set up the choices: ${e.message}"; emptyList()
+            }
+            val broken = HashSet<String>()
             for (k in Cheesy.Kind.entries) {
                 val films = pool.filter { it.isKind(k) }
                 val members = HashMap<String, MutableSet<String>>()
                 for (f in films) {
                     val e = extras[f.id]
                     val text = (f.title + " . " + f.overview).lowercase()
-                    for (t in tags) if ((t.only == null || t.only == k) && t.test(f, e, text)) members.getOrPut(t.id) { HashSet() } += f.id
+                    for (t in allTags) {
+                        if (t.id in broken || (t.only != null && t.only != k)) continue
+                        val yes = try { t.test(f, e, text) } catch (x: Throwable) {
+                            broken += t.id
+                            CrashLog.skipped(x as? Exception ?: RuntimeException(x), "Find a Movie choice ${t.label}"); false
+                        }
+                        if (yes) members.getOrPut(t.id) { HashSet() } += f.id
+                    }
                 }
                 val counts = HashMap<String, Int>(); val who = HashMap<String, Triple<String, String, String?>>()
                 val actorFilms = HashMap<String, MutableSet<String>>()
@@ -314,6 +335,12 @@ object CheesyTags {
             }
             _index.value = out
             _version.value++
-        } catch (e: Exception) { CrashLog.skipped(e, "sorting movies into groups") }
+            if (allTags.isNotEmpty()) _status.value = "Sorted ${out[Cheesy.Kind.CHRISTMAS]?.films?.size ?: 0} Christmas and ${out[Cheesy.Kind.ROMANCE]?.films?.size ?: 0} Romance movies at " +
+                java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date()) +
+                (if (broken.isNotEmpty()) " · ${broken.size} choice(s) skipped (see Problem log)" else "")
+        } catch (e: Throwable) {
+            CrashLog.skipped(e as? Exception ?: RuntimeException(e), "sorting movies into groups")
+            _status.value = "Couldn't sort the movies: ${e.javaClass.simpleName} ${e.message ?: ""}"
+        }
     }
 }
