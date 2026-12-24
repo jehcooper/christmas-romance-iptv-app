@@ -121,7 +121,7 @@ object CheesyTags {
     private suspend fun fetchMissing() {
         if (fetching || !Tmdb.configured) return
         val ids = (Cheesy.library.value.map { it.film.id } + Cheesy.airings.value.map { it.film.id }).distinct()
-            .filter { it !in extras && it.all { c -> c.isDigit() } }
+            .filter { !extras.containsKey(it) && it.all { c -> c.isDigit() } }
         if (ids.isEmpty()) return
         fetching = true
         try {
