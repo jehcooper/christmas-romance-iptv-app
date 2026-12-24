@@ -119,13 +119,18 @@ fun CheesyHome(look: Look) {
     val unwatched = remember(films, watched) { films.filter { it.id !in watched } }
     fun byPop(l: List<Cheesy.Film>) = l.sortedByDescending { it.popularity }
 
-    val rows: List<Triple<String, String?, List<Cheesy.Film>>> = remember(films, watched, version, k) {
+    val tagV by app.sideline.tv.data.CheesyTags.version.collectAsState()
+    fun tagged(l: List<Cheesy.Film>, tag: String, fallback: (Cheesy.Film) -> Boolean): List<Cheesy.Film> {
+        val m = app.sideline.tv.data.CheesyTags.members(k, tag)
+        return l.filter { if (m != null) it.id in m else fallback(it) }
+    }
+    val rows: List<Triple<String, String?, List<Cheesy.Film>>> = remember(films, watched, version, k, tagV) {
         if (k == Cheesy.Kind.CHRISTMAS) listOf(
             Triple("Made-for-TV Christmas", "Hallmark, Lifetime & more", byPop(films.filter { Cheesy.G_TVMOVIE in it.genres })),
             Triple("Christmas Romance", null, byPop(films.filter { Cheesy.G_ROMANCE in it.genres })),
-            Triple("Small-Town Christmas", null, byPop(films.filter { it.has('S') })),
-            Triple("Royal Christmas", "princes, princesses & castles", byPop(films.filter { it.has('R') })),
-            Triple("Christmas Weddings", null, byPop(films.filter { it.has('W') })),
+            Triple("Small-Town Christmas", null, byPop(tagged(films, "se-small") { it.has('S') })),
+            Triple("Royal Christmas", "princes, princesses & castles", byPop(tagged(films, "sl-royal") { it.has('R') })),
+            Triple("Christmas Weddings", null, byPop(tagged(films, "sl-wedding") { it.has('W') })),
             Triple("Funny Christmas", null, byPop(films.filter { Cheesy.G_COMEDY in it.genres })),
             Triple("Family & Animated", null, byPop(films.filter { Cheesy.G_FAMILY in it.genres || Cheesy.G_ANIMATION in it.genres })),
             Triple("Classic Christmas", "before 1990", byPop(films.filter { (it.year ?: 3000) < 1990 })),
@@ -134,26 +139,23 @@ fun CheesyHome(look: Look) {
             Triple("All Christmas Movies A–Z", "${films.size} movies", films.sortedBy { Discover.norm(it.title) }),
         ) else listOf(
             Triple("Christmas Romances", "it's the season", if (month == 10 || month == 11) byPop(films.filter { it.xmas }) else emptyList()),
-            Triple("Valentine's Day", if (month == 1) "it's the season" else null, if (month == 1) byPop(films.filter { it.has('V') }) else emptyList()),
+            Triple("Valentine's Day", if (month == 1) "it's the season" else null, if (month == 1) byPop(tagged(films, "sl-valentine") { it.has('V') }) else emptyList()),
             Triple("Made-for-TV Romance", "Hallmark, Lifetime, Great American Family & more", byPop(films.filter { Cheesy.G_TVMOVIE in it.genres })),
-            Triple("Small-Town Romance", null, byPop(films.filter { it.has('S') })),
-            Triple("Royal Romance", "princes, princesses & castles", byPop(films.filter { it.has('R') })),
-            Triple("Wedding Movies", null, byPop(films.filter { it.has('W') })),
+            Triple("Small-Town Romance", null, byPop(tagged(films, "se-small") { it.has('S') })),
+            Triple("Royal Romance", "princes, princesses & castles", byPop(tagged(films, "sl-royal") { it.has('R') })),
+            Triple("Wedding Movies", null, byPop(tagged(films, "sl-wedding") { it.has('W') })),
             Triple("Rom-Coms", null, byPop(films.filter { Cheesy.G_COMEDY in it.genres })),
             Triple("Family-Friendly Romance", null, byPop(films.filter { Cheesy.G_FAMILY in it.genres })),
             Triple("Classic Rom-Coms", "before 2000", byPop(films.filter { (it.year ?: 3000) < 2000 && Cheesy.G_COMEDY in it.genres })),
-            Triple("Valentine's Day Movies", null, if (month != 1) byPop(films.filter { it.has('V') }) else emptyList()),
+            Triple("Valentine's Day Movies", null, if (month != 1) byPop(tagged(films, "sl-valentine") { it.has('V') }) else emptyList()),
             Triple("New This Year", null, films.filter { (it.year ?: 0) >= year - 1 }.sortedWith(compareByDescending<Cheesy.Film> { it.year }.thenByDescending { it.popularity })),
             Triple("Most Popular", null, byPop(films)),
             Triple("All Romance Movies A–Z", "${films.size} movies", films.sortedBy { Discover.norm(it.title) }),
         )
     }
 
-    val pickedMap by Cheesy.picked.collectAsState()
-    var choosing by remember { mutableStateOf(false) }
-    val types = remember(k) { movieTypes(k) }
-    val pickedType = types.firstOrNull { it.id == pickedMap[k] }
-    if (choosing) TypePicker(look, types, films, pickedType?.id, onPick = { Cheesy.setPicked(k, it); choosing = false }) { choosing = false }
+    var finding by rememberSaveable(k) { mutableStateOf(false) }
+    if (finding) { FindMovie(look) { finding = false }; return }
 
     CheesyBackground(look) {
         LazyColumn(
@@ -164,8 +166,7 @@ fun CheesyHome(look: Look) {
             item(key = "head") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { Header(look, look.name, "Kim & Jane's Cheesy Movie Database") }
-                    Chip(if (pickedType == null) "🎛  Choose a type of movie" else "🎛  ${pickedType.label} · change", pickedType == null,
-                        onClick = { choosing = true }, modifier = Modifier.padding(end = 16.dp))
+                    Chip("🔎  Find a Movie", true, onClick = { finding = true }, modifier = Modifier.padding(end = 16.dp))
                 }
                 status.progress?.let {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 62.dp, top = 6.dp)) {
@@ -182,11 +183,6 @@ fun CheesyHome(look: Look) {
                     if (status.progress != null || status.dbChristmas == 0)
                         "The first time, the app looks through every ${look.name.lowercase()} movie it knows and checks which ones you have. This can take a while. You can keep watching in the meantime."
                     else status.error ?: "No ${look.name.lowercase()} movies were found in your library or on TV right now.")
-            }
-            if (pickedType != null) item(key = "picked-" + pickedType.id) {
-                val list = remember(films, pickedType) { byPop(films.filter(pickedType.test)) }
-                if (list.isEmpty()) CheesyMessage(look, pickedType.label, "None of your ${look.name.lowercase()} movies has this tag yet.")
-                else FilmRow(pickedType.label, look, list, note = "your pick · ${list.size} movies")
             }
             if (k == Cheesy.Kind.ROMANCE && romanceCh.isNotEmpty()) item(key = "rch") {
                 Column {
@@ -407,49 +403,152 @@ fun CheesySearch() {
 }
 
 
-// ---------------- "Choose a type of movie" ----------------
 
-data class MovieType(val id: String, val label: String, val test: (Cheesy.Film) -> Boolean)
 
-fun movieTypes(k: Cheesy.Kind): List<MovieType> {
-    val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-    val classic = if (k == Cheesy.Kind.CHRISTMAS) 1990 else 2000
-    val genres = listOf(
-        MovieType("g-comedy", "Comedies") { Cheesy.G_COMEDY in it.genres },
-        MovieType("g-family", "Family & Animated") { Cheesy.G_FAMILY in it.genres || Cheesy.G_ANIMATION in it.genres },
-        MovieType("g-tv", "Made-for-TV") { Cheesy.G_TVMOVIE in it.genres },
-        MovieType("g-classic", "Classics (before $classic)") { (it.year ?: 3000) < classic },
-        MovieType("g-music", "Musicals") { 10402 in it.genres },
-        MovieType("g-drama", "Heartfelt Dramas") { Cheesy.G_DRAMA in it.genres },
-        MovieType("g-new", "New This Year") { (it.year ?: 0) >= year - 1 },
-        MovieType("g-rated", "Highest Rated") { (it.score ?: 0.0) >= 7.0 },
-    )
-    val tags = Cheesy.THEME_NAMES.map { (c, name) -> MovieType("t-$c", name) { f -> f.has(c) } }
-    return genres + tags
+// ---------------- Find a Movie ----------------
+
+/** Your choices, per section (kept while the app is open, so Back from a movie returns to them). */
+object FindState {
+    val sel = androidx.compose.runtime.mutableStateMapOf<Cheesy.Kind, Set<String>>()
+    val more = mutableStateOf(false)
 }
 
-/** A grid of big buttons; picking one shows that row near the top (one at a time). */
+/**
+ * Pick from groups of big buttons (studio, mood, storyline, your history; more behind a button).
+ * Several picks in one group = any of them; picks in different groups = all of them. The count and posters update as you go.
+ */
 @Composable
-private fun TypePicker(look: Look, types: List<MovieType>, films: List<Cheesy.Film>, current: String?, onPick: (String) -> Unit, onDone: () -> Unit) {
-    val counts = remember(films, types) { types.associate { t -> t.id to films.count(t.test) } }
-    val shown = types.filter { (counts[it.id] ?: 0) >= 3 }
+fun FindMovie(look: Look, onClose: () -> Unit) {
+    val k = look.kind
+    val idxMap by app.sideline.tv.data.CheesyTags.index.collectAsState()
+    val progress by app.sideline.tv.data.CheesyTags.progress.collectAsState()
+    val savedMap by app.sideline.tv.data.CheesyTags.saved.collectAsState()
+    val ix = idxMap[k]
+    val sel = FindState.sel[k].orEmpty()
+    var more by FindState.more
+    var note by remember { mutableStateOf("") }
+    androidx.activity.compose.BackHandler { onClose() }
+    SafeEffect(k) { Backdrop.url.value = null }
+    val tags = remember { app.sideline.tv.data.CheesyTags.tags.filter { it.only == null || it.only == k } }
+    val groupOf = remember(tags) { tags.associate { it.id to it.group } }
+
+    fun membersOf(id: String): Set<String> = if (id.startsWith("ac-")) ix?.actorFilms?.get(id.removePrefix("ac-")).orEmpty() else ix?.members?.get(id).orEmpty()
+    fun groupKey(id: String) = if (id.startsWith("ac-")) app.sideline.tv.data.CheesyTags.Group.ACTOR else groupOf[id]
+    fun matching(choice: Set<String>, except: app.sideline.tv.data.CheesyTags.Group? = null): Set<String>? {
+        var out: Set<String>? = null
+        for ((g, ids) in choice.groupBy { groupKey(it) }) {
+            if (g == null || g == except) continue
+            val u = ids.flatMap { membersOf(it) }.toSet()
+            out = out?.intersect(u) ?: u
+        }
+        return out
+    }
+    val all = ix?.films.orEmpty()
+    val matched = remember(sel, ix) { val m = matching(sel); (if (m == null) all else all.filter { it.id in m }).sortedByDescending { it.popularity } }
+    fun countFor(id: String): Int {
+        val base = matching(sel, groupKey(id))
+        val mem = membersOf(id)
+        return if (base == null) mem.size else mem.count { it in base }
+    }
+    fun toggle(id: String) { FindState.sel[k] = if (id in sel) sel - id else sel + id }
+    val labelOf = remember(tags, ix) { tags.associate { it.id to it.label } + ix?.actors.orEmpty().associate { "ac-" + it.first.first to it.first.second } }
+
     val first = remember { androidx.compose.ui.focus.FocusRequester() }
     SafeEffect(Unit) { delay(250); try { first.requestFocus() } catch (_: Exception) {} }
-    TvDialog(onDone) {
-        Box(Modifier.fillMaxSize().background(look.bg.copy(alpha = 0.97f)).padding(56.dp)) {
-            Column {
-                Text("Choose a type of movie", color = look.text, fontSize = 32.sp, fontWeight = FontWeight.Bold, fontFamily = Serif)
-                Text("Your pick shows as a row near the top of ${look.name}. Pick another any time to change it.", color = look.muted, fontSize = 17.sp,
-                    modifier = Modifier.padding(top = 6.dp, bottom = 22.dp))
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    shown.forEachIndexed { i, t ->
-                        Chip("${t.label}  ·  ${counts[t.id]}", t.id == current, onClick = { onPick(t.id) },
-                            modifier = if ((current == null && i == 0) || t.id == current) Modifier.focusRequester(first) else Modifier)
+
+    CheesyBackground(look) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalPosterFill provides true) {
+            LazyVerticalGrid(
+                GridCells.Fixed(7), Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(start = 40.dp, end = 32.dp, top = 22.dp, bottom = 90.dp),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
+                    Column {
+                        Header(look, "Find a Movie", look.name + " · pick as many as you like")
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(start = 8.dp, top = 12.dp)) {
+                            Text("${matched.size} movie" + (if (matched.size == 1) "" else "s") + " match", color = look.accent, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(end = 12.dp))
+                            Chip("🎲  Surprise me", matched.isNotEmpty(), onClick = { matched.randomOrNull()?.let { openFilm(it) } }, modifier = Modifier.focusRequester(first))
+                            if (sel.isNotEmpty()) {
+                                Chip("💾  Save these choices", false, onClick = {
+                                    val name = sel.mapNotNull { labelOf[it] }.joinToString(" · ").take(48)
+                                    app.sideline.tv.data.CheesyTags.saveSearch(k, name, sel); note = "Saved as \"$name\"."
+                                })
+                                Chip("✕  Clear all", false, onClick = { FindState.sel[k] = emptySet() })
+                            }
+                            Chip("←  Back to ${look.name}", false, onClick = onClose)
+                        }
+                        if (note.isNotBlank()) Text(note, color = look.accent, fontSize = 15.sp, modifier = Modifier.padding(start = 8.dp, top = 6.dp))
+                        progress?.let { Text("Still learning about your movies (studios, cast, running times) · $it", color = look.muted, fontSize = 14.sp,
+                            modifier = Modifier.padding(start = 8.dp, top = 6.dp)) }
+                        if (ix == null) Text("Getting your movies ready…", color = look.muted, fontSize = 17.sp, modifier = Modifier.padding(8.dp))
                     }
-                    if (current != null) Chip("✕  No extra row", false, onClick = { onPick("") })
                 }
-                if (shown.isEmpty()) Text("Still getting the movie list ready. Try again in a few minutes.", color = look.muted, fontSize = 17.sp)
+                val saved = savedMap[k].orEmpty()
+                if (saved.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "saved") {
+                    ChoiceGroup("Saved choices", look) {
+                        saved.forEach { (name, ids) ->
+                            Chip("★  $name", ids == sel, onClick = { FindState.sel[k] = ids })
+                        }
+                        saved.firstOrNull { it.second == sel }?.let { s0 -> Chip("✕  Forget \"${s0.first.take(24)}\"", false, onClick = { app.sideline.tv.data.CheesyTags.forget(k, s0.first) }) }
+                    }
+                }
+                val groups = app.sideline.tv.data.CheesyTags.Group.entries.filter { it != app.sideline.tv.data.CheesyTags.Group.ACTOR && (it.upFront || more) }
+                groups.forEach { g ->
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "g-" + g.name) {
+                        ChoiceGroup(g.label, look) {
+                            tags.filter { it.group == g }.forEach { t ->
+                                val n = countFor(t.id)
+                                if (n > 0 || t.id in sel) Chip(t.label + "  ·  " + n, t.id in sel, onClick = { toggle(t.id) })
+                            }
+                        }
+                    }
+                }
+                if (more) {
+                    val actors = ix?.actors.orEmpty()
+                    if (actors.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "actors") {
+                        Column {
+                            CheesyRowTitle("Actors", look, "the faces you see most in your ${look.name.lowercase()} movies")
+                            TvRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(8.dp, 10.dp, 8.dp, 10.dp)) {
+                                items(actors, key = { "a" + it.first.first }) { (p, n) ->
+                                    val id = "ac-" + p.first
+                                    val on = id in sel
+                                    FocusCard(onClick = { toggle(id) }, modifier = Modifier.width(150.dp).height(214.dp)) { _ ->
+                                        Column(Modifier.fillMaxSize().background(if (on) look.accent else look.card).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                            AsyncImage(model = p.third, contentDescription = null, contentScale = ContentScale.Crop,
+                                                modifier = Modifier.size(104.dp).clip(CircleShape).background(look.card2))
+                                            Text(p.second, color = if (on) look.bg else look.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2,
+                                                textAlign = TextAlign.Center, lineHeight = 20.sp, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+                                            Text("${countFor(id)} movies", color = if (on) look.bg else look.muted, fontSize = 14.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "more") {
+                    Row(Modifier.padding(start = 8.dp)) {
+                        Chip(if (more) "▲  Fewer choices" else "▼  More ways to narrow it down (setting, era, length, quality, actors)", false, onClick = { more = !more })
+                    }
+                }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "res") {
+                    CheesyRowTitle(if (sel.isEmpty()) "All ${look.name} movies" else "Your matches", look, "most popular first")
+                }
+                items(matched.take(280), key = { "r" + it.id }) { f ->
+                    val a = if (Cheesy.libFilm(f.id) == null) Cheesy.airingsFor(f.id).firstOrNull() else null
+                    FilmPoster(f, look, badge = a?.let { if (it.isNow) "ON TV NOW" else "TV " + dayTimeIfNotToday(it.item.start * 1000) })
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun ChoiceGroup(title: String, look: Look, content: @Composable () -> Unit) {
+    Column(Modifier.padding(start = 8.dp)) {
+        Text(title, color = look.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = Serif, modifier = Modifier.padding(bottom = 8.dp))
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
     }
 }
