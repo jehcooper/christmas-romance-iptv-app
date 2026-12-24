@@ -35,7 +35,7 @@ object CheesyTags {
 
     data class Tag(val id: String, val label: String, val group: Group, val only: Cheesy.Kind? = null, val test: (Cheesy.Film, Extra?, String) -> Boolean)
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashLog.handler)
+    private val scope = CoroutineScope(SupervisorJob() + Smooth.bg + CrashLog.handler)
     private lateinit var file: File
     private val extras = java.util.concurrent.ConcurrentHashMap<String, Extra>()
     private val _progress = MutableStateFlow<String?>(null)
@@ -90,7 +90,7 @@ object CheesyTags {
                 lines.forEach { l ->
                     val c = l.split('\t')
                     if (c.size < 5) return@forEach
-                    extras[c[0]] = Extra(c[1].toIntOrNull(), c[2].split('|').filter { it.isNotBlank() }.toSet(),
+                    extras[c[0]] = Extra(c[1].trim().toIntOrNull()?.takeIf { it > 0 }, c[2].split('|').filter { it.isNotBlank() }.toSet(),
                         c[3].split(';').mapNotNull { p -> p.split('~').takeIf { it.size >= 2 }?.let { Triple(it[0], it[1], it.getOrNull(2)?.ifBlank { null }) } },
                         c[4].split('|').filter { it.isNotBlank() }.toSet())
                 }
@@ -150,7 +150,7 @@ object CheesyTags {
                         }
                     }.awaitAll()
                     // Re-sort every 300 films (sorting reads every description, so not after each one).
-                    if (ci % 5 == 4) { save(); rebuildIndex() }
+                    if (ci % 10 == 9) { save(); rebuildIndex() }
                 }
             }
         } finally {
@@ -266,10 +266,15 @@ object CheesyTags {
             add(t("er-2020", "2020s", Group.ERA) { f, _, _ -> (f.year ?: 0) >= 2020 })
             add(t("er-new", "Brand new this year", Group.ERA) { f, _, _ -> (f.year ?: 0) >= currentYear })
             // Length (running time from TMDB; unknown counts as "about 90 minutes" for TV movies)
-            fun mins(f: Cheesy.Film, e: Extra?) = e?.runtime ?: if (Cheesy.G_TVMOVIE in f.genres) 85 else null
-            add(t("ln-short", "Under 90 minutes", Group.LENGTH) { f, e, _ -> (mins(f, e) ?: 999) < 90 })
-            add(t("ln-mid", "90 minutes – 2 hours", Group.LENGTH) { f, e, _ -> (mins(f, e) ?: 0) in 90..120 })
-            add(t("ln-long", "Over 2 hours", Group.LENGTH) { f, e, _ -> (mins(f, e) ?: 0) > 120 })
+            // Running time in minutes, or -1 when nobody knows yet (TV movies are almost always about 85).
+            fun mins(f: Cheesy.Film, e: Extra?): Int {
+                val r: Int? = e?.runtime
+                if (r != null && r > 0) return r
+                return if (Cheesy.G_TVMOVIE in f.genres) 85 else -1
+            }
+            add(t("ln-short", "Under 90 minutes", Group.LENGTH) { f, e, _ -> mins(f, e).let { it in 1..89 } })
+            add(t("ln-mid", "90 minutes – 2 hours", Group.LENGTH) { f, e, _ -> mins(f, e) in 90..120 })
+            add(t("ln-long", "Over 2 hours", Group.LENGTH) { f, e, _ -> mins(f, e) > 120 })
             // Quality
             add(t("ql-crowd", "Crowd favourites", Group.QUALITY) { f, _, _ -> f.popularity >= 15 && (f.score ?: 0.0) >= 6.5 })
             add(t("ql-gems", "Hidden gems", Group.QUALITY) { f, _, _ -> (f.score ?: 0.0) >= 7.0 && f.popularity < 6 })
@@ -299,10 +304,19 @@ object CheesyTags {
     val status: StateFlow<String> = _status
 
     /** Sorts again now (Find a Movie calls this when it opens with nothing in it). */
-    fun refreshNow() { scope.launch { rebuildIndex() } }
+    fun refreshNow() { scope.launch { rebuildIndex(force = true) } }
 
-    @Synchronized private fun rebuildIndex() {
+    private val loggedBroken = java.util.Collections.synchronizedSet(HashSet<String>())
+    @Volatile private var indexKey = ""
+
+    @Synchronized private fun rebuildIndex(force: Boolean = false) {
         try {
+            // Nothing that matters changed (same films, same details, same history): keep what we have.
+            val key = listOf(Cheesy.library.value.size, Cheesy.library.value.sumOf { it.film.id.hashCode().toLong() },
+                Cheesy.airings.value.map { it.film.id }.toSet().hashCode(), extras.size,
+                Trakt.watchedMovies.value.size, Trakt.ratings.value.hashCode()).joinToString(":")
+            if (!force && key == indexKey && _index.value.isNotEmpty()) return
+            indexKey = key
             val pool = (Cheesy.library.value.map { it.film } + Cheesy.airings.value.map { it.film }).distinctBy { it.id }
             val out = HashMap<Cheesy.Kind, Index>()
             val allTags = try { tags } catch (e: Throwable) {
@@ -320,7 +334,7 @@ object CheesyTags {
                         if (t.id in broken || (t.only != null && t.only != k)) continue
                         val yes = try { t.test(f, e, text) } catch (x: Throwable) {
                             broken += t.id
-                            CrashLog.skipped(x as? Exception ?: RuntimeException(x), "Find a Movie choice ${t.label}"); false
+                            if (loggedBroken.add(t.id)) CrashLog.skipped(x as? Exception ?: RuntimeException(x), "Find a Movie choice ${t.label}"); false
                         }
                         if (yes) members.getOrPut(t.id) { HashSet() } += f.id
                     }

@@ -61,6 +61,7 @@ fun ComponentActivity.setSafeContent(content: @Composable () -> Unit) {
 /** For pop-up windows: a key press that goes wrong is skipped and noted instead of closing the app. */
 class SafeWindowCallback(private val inner: Window.Callback) : Window.Callback by inner {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean = try {
+        app.sideline.tv.data.Smooth.poke()
         inner.dispatchKeyEvent(event)
     } catch (e: RuntimeException) {
         CrashLog.skipped(e, "remote key (pop-up)"); true

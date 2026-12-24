@@ -54,6 +54,7 @@ private fun fmt(ms: Long) = if (ms <= 0) "never" else java.text.SimpleDateFormat
 fun LazyListScope.cheesySettings() {
     item(key = "cheesy-match") { MatchingSection() }
     item(key = "cheesy-rules") { RulesSection() }
+    item(key = "cheesy-deco") { DecoSection() }
     item(key = "cheesy-pin") { PinSection() }
     item(key = "cheesy-diag") { DiagnosticsSection() }
 }
@@ -123,6 +124,20 @@ private fun RulesSection() {
 }
 
 @Composable
+private fun DecoSection() {
+    val level by app.sideline.tv.data.Smooth.deco.collectAsState()
+    Column {
+        SectionTitle("Decorations")
+        Text("The falling snow, hearts and twinkling lights. Gentle is lighter on the TV stick; Off is the smoothest.", color = C.Muted, fontSize = 14.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 8.dp)) {
+            app.sideline.tv.data.Smooth.Deco.entries.forEach { d ->
+                Chip(d.label, d == level, onClick = { app.sideline.tv.data.Smooth.setDeco(d) }, compact = true)
+            }
+        }
+    }
+}
+
+@Composable
 private fun PinSection() {
     val pin by Cheesy.pin.collectAsState()
     var setting by remember { mutableStateOf(false) }
@@ -175,11 +190,13 @@ private fun DiagnosticsSection() {
             add("${ok(st.dbBuilt > 0 && st.error == null)} Movie list: ${st.db}" + (st.error?.let { " · $it" } ?: ""))
             add("${ok(!app.sideline.tv.data.CheesyTags.status.value.startsWith("Couldn"))} Find a Movie: ${app.sideline.tv.data.CheesyTags.status.value}")
             add("${ok(problems.none { it.kind.startsWith("Crash") })} Problem log: ${problems.size} recorded")
+            add("• Smoothness while using the remote: " + (app.sideline.tv.data.Smooth.summary() ?: "not measured yet (move around the rows for a minute, then come back)"))
         }
         rows.forEach { Text(it, color = if (it.startsWith("✗")) C.Gold else C.Text, fontSize = 14.sp) }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
             Chip("Send Report", true, onClick = { report = buildReport(ctx) })
             Chip("⟳ Reload channels & movies", false, onClick = { SidelineApp.repo.refresh() })
+            Chip("Reset smoothness meter", false, onClick = { app.sideline.tv.data.Smooth.resetMeter(); report = null })
         }
         Text("Send Report shows a code to scan with a phone; the phone can then text or email the report to whoever helps with the TV.",
             color = C.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
@@ -204,6 +221,7 @@ fun buildReport(ctx: android.content.Context): String {
         append("Library ${st.libChecked} · Xmas ${st.libChristmas} · Rom ${st.libRomance} · Unsure ${st.libUnsure} · On TV ${st.airings}\n")
         append("List: ${st.db}, ${st.dbChristmas}/${st.dbRomance}, built ${fmt(st.dbBuilt)}" + (st.error?.let { " · ERR $it" } ?: "") + "\n")
         append("Find: ${app.sideline.tv.data.CheesyTags.status.value}\n")
+        append("Smooth: ${app.sideline.tv.data.Smooth.summary() ?: "-"} · Deco ${app.sideline.tv.data.Smooth.deco.value.label}\n")
         append("TMDB: " + (if (!app.sideline.tv.data.Tmdb.configured) "no key" else app.sideline.tv.data.Tmdb.lastError.value ?: "OK") + "\n")
         append("Trakt: " + (if (prefs.traktToken.value.isBlank()) "not connected" else "connected ${prefs.traktUser.value}") + "\n")
         val p = CrashLog.entries.value

@@ -25,7 +25,7 @@ class SidelineApp : Application(), ImageLoaderFactory {
         Net.cacheDir = filesDir.resolve("xtream")
         prefs = Prefs(this)
         step("theme") { app.sideline.tv.ui.Themes.set(prefs.theme.value); app.sideline.tv.ui.Fonts.set(prefs.font.value) }
-        step("cheesy settings") { app.sideline.tv.data.Cheesy.init(this); app.sideline.tv.data.CheesyTags.init(this) }
+        step("cheesy settings") { app.sideline.tv.data.Cheesy.init(this); app.sideline.tv.data.CheesyTags.init(this); app.sideline.tv.data.Smooth.init(this) }
         repo = Repository(prefs)
         prefs.onChannelEdit = { repo.applyEdits() }
         progress = WatchProgress(this)
@@ -33,7 +33,7 @@ class SidelineApp : Application(), ImageLoaderFactory {
         step("reminders") { reminders.start() }
         step("load channels") { if (prefs.accounts.value.isNotEmpty()) repo.refresh() }
         step("Christmas & Romance") { app.sideline.tv.data.Cheesy.start() }
-        step("watching") { app.sideline.tv.data.CheesyWatch.start(); app.sideline.tv.data.CheesyWatch.startLists(); app.sideline.tv.data.CheesyTags.start() }
+        step("watching") { app.sideline.tv.data.CheesyWatch.start(); app.sideline.tv.data.CheesyWatch.startLists(); app.sideline.tv.data.CheesyTags.start(); app.sideline.tv.data.CheesyRows.start() }
         step("discover") { app.sideline.tv.data.Discover.startWarming(repo) }
         step("Trakt") { app.sideline.tv.data.Trakt.start() }
         step("phone remote") { app.sideline.tv.data.PhoneRemote.start(this) }

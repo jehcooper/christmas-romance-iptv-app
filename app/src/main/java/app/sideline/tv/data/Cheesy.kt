@@ -59,7 +59,7 @@ object Cheesy {
     const val G_ANIMATION = 16; const val G_HORROR = 27; const val G_THRILLER = 53; const val G_CRIME = 80
     const val G_WAR = 10752; const val G_MYSTERY = 9648; const val G_DRAMA = 18
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashLog.handler)
+    private val scope = CoroutineScope(SupervisorJob() + Smooth.bg + CrashLog.handler)
     private lateinit var sp: android.content.SharedPreferences
     private lateinit var dir: File
 
@@ -152,6 +152,9 @@ object Cheesy {
     private val _version = MutableStateFlow(0)
     /** Bumps whenever any list here changes. */
     val version: StateFlow<Int> = _version
+    private val _airTick = MutableStateFlow(0)
+    /** Bumps every 5 minutes when "On TV now" / "Coming up" are refreshed. */
+    val airTick: StateFlow<Int> = _airTick
 
     fun libFilm(id: String): LibFilm? = libById[id]
     fun libFilmForMovie(m: Movie): LibFilm? = libByMovie[m.key]
@@ -183,7 +186,17 @@ object Cheesy {
                 .collect { delay(2_000); match() }
         }
         // Keeps "On TV now" fresh (programmes end, new ones start).
-        scope.launch { while (true) { delay(5 * 60_000L); matchAirings() ; _version.value++ } }
+        // Only the TV rows change here; the rest of the app re-sorts at most once an hour for it.
+        scope.launch {
+            var lastBump = System.currentTimeMillis()
+            while (true) {
+                delay(5 * 60_000L)
+                val before = airById.keys
+                matchAirings()
+                _airTick.value++
+                if (airById.keys != before && System.currentTimeMillis() - lastBump > 60 * 60_000L) { lastBump = System.currentTimeMillis(); _version.value++ }
+            }
+        }
     }
 
     /** Downloads the database again (Settings → Rebuild, or after changing a rule). */

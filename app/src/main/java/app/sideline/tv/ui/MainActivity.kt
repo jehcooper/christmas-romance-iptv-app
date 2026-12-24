@@ -80,6 +80,23 @@ class MainActivity : ComponentActivity() {
         setSafeContent { SidelineTheme { Root() } }
     }
 
+    // Every remote press: decorations pause and the smoothness meter watches the next frames.
+    private val frameWatch = object : android.view.Choreographer.FrameCallback {
+        var last = 0L; var running = false
+        override fun doFrame(t: Long) {
+            if (last != 0L) app.sideline.tv.data.Smooth.frame((t - last) / 1_000_000)
+            last = t
+            if (app.sideline.tv.data.Smooth.sinceKey() < 1500) android.view.Choreographer.getInstance().postFrameCallback(this)
+            else { running = false; last = 0L }
+        }
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        app.sideline.tv.data.Smooth.poke()
+        if (!frameWatch.running) { frameWatch.running = true; frameWatch.last = 0L; android.view.Choreographer.getInstance().postFrameCallback(frameWatch) }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onResume() {
         super.onResume()
         try {
@@ -97,7 +114,7 @@ private fun Root() {
     // Settings are behind a PIN (if one is set), asked again each time you go back in.
     val pin by app.sideline.tv.data.Cheesy.pin.collectAsState()
     var unlocked by androidx.compose.runtime.remember { mutableStateOf(false) }
-    SafeEffect(tab) { if (tab != Tab.Settings) unlocked = false }
+    SafeEffect(tab) { if (tab != Tab.Settings) unlocked = false; app.sideline.tv.data.Smooth.screen = tab.name }
     val loading by SidelineApp.repo.loading.collectAsState()
     val build = androidx.compose.runtime.remember { buildNumber(ctx) }
     BackHandler(enabled = tab != Tab.Christmas) { tab = Tab.Christmas }

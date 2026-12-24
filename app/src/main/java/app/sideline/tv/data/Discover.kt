@@ -224,7 +224,7 @@ object Discover {
                 .collect { (m, s) ->
                     if (!Tmdb.configured || (m.isEmpty() && s.isEmpty())) return@collect
                     kotlinx.coroutines.delay(3_000)  // let start-up finish first
-                    kotlinx.coroutines.withContext(Dispatchers.Default) { indexFor(m, s) }
+                    kotlinx.coroutines.withContext(Smooth.bg) { indexFor(m, s) }
                 }
         }
     }

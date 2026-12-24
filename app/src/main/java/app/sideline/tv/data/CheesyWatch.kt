@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
  *  - Live TV: a film counts once you've watched [Cheesy.watchedPct] % of its real running time on that channel.
  */
 object CheesyWatch {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CrashLog.handler)
+    private val scope = CoroutineScope(SupervisorJob() + Smooth.bg + CrashLog.handler)
 
     fun ornaments(traktRating: Int?): Int = traktRating?.let { ((it + 1) / 2).coerceIn(1, 5) } ?: 0
     fun traktValue(ornaments: Int): Int = (ornaments * 2).coerceIn(2, 10)

@@ -1,11 +1,5 @@
 package app.sideline.tv.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,20 +74,36 @@ val Serif = FontFamily(
 /** Gently falling snow (Christmas) or slowly rising hearts (Romance), behind everything. */
 @Composable
 fun Decorations(look: Look, modifier: Modifier = Modifier) {
-    val t = rememberInfiniteTransition(label = "deco")
-    val phaseState = t.animateFloat(0f, 1f, infiniteRepeatable(tween(24_000, easing = LinearEasing)), label = "phase")
-    val flakes = remember { List(if (look.kind == Cheesy.Kind.CHRISTMAS) 40 else 14) { i -> Triple(rnd(i, 1), rnd(i, 2), rnd(i, 3)) } }
-    Canvas(modifier.fillMaxSize()) {
-        val phase = phaseState.value
+    val level by app.sideline.tv.data.Smooth.deco.collectAsState()
+    if (level == app.sideline.tv.data.Smooth.Deco.OFF) return
+    val gentle = level == app.sideline.tv.data.Smooth.Deco.GENTLE
+    // Our own clock instead of an every-frame animation: Gentle moves 20 times a second, Full 30,
+    // and nothing moves (so nothing is redrawn) while the remote is being pressed.
+    val phase = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    SafeEffect(level) {
+        val step = if (gentle) 50L else 33L
+        var last = System.nanoTime()
+        while (true) {
+            delay(step)
+            val now = System.nanoTime()
+            if (!app.sideline.tv.data.Smooth.busy) phase.floatValue = (phase.floatValue + (now - last) / 1e9f / 24f) % 1f
+            last = now
+        }
+    }
+    val xmas = look.kind == Cheesy.Kind.CHRISTMAS
+    val count = if (xmas) (if (gentle) 18 else 34) else (if (gentle) 8 else 14)
+    val flakes = remember(count) { List(count) { i -> Triple(rnd(i, 1), rnd(i, 2), rnd(i, 3)) } }
+    Canvas(modifier.fillMaxSize().graphicsLayer()) {
+        val p = phase.floatValue
         flakes.forEachIndexed { i, (x0, y0, s) ->
             val speed = 0.6f + s * 0.8f
-            if (look.kind == Cheesy.Kind.CHRISTMAS) {
-                val y = ((y0 + phase * speed) % 1f) * size.height
-                val x = x0 * size.width + kotlin.math.sin((phase * 6.283f * 2 + i).toDouble()).toFloat() * 14f
+            if (xmas) {
+                val y = ((y0 + p * speed) % 1f) * size.height
+                val x = x0 * size.width + kotlin.math.sin((p * 6.283f * 2 + i).toDouble()).toFloat() * 14f
                 drawCircle(Color.White.copy(alpha = 0.55f + s * 0.3f), radius = 2.5f + s * 4f, center = Offset(x, y))
             } else {
-                val y = (1f - ((y0 + phase * speed * 0.6f) % 1f)) * size.height
-                val x = x0 * size.width + kotlin.math.sin((phase * 6.283f + i).toDouble()).toFloat() * 20f
+                val y = (1f - ((y0 + p * speed * 0.6f) % 1f)) * size.height
+                val x = x0 * size.width + kotlin.math.sin((p * 6.283f + i).toDouble()).toFloat() * 20f
                 heart(Offset(x, y), 16f + s * 22f, look.accent.copy(alpha = 0.16f + s * 0.14f))
             }
         }
@@ -122,11 +133,23 @@ fun DrawScope.ornament(c: Offset, r: Float, fill: Color?, ring: Color) {
 /** String of twinkling lights (Christmas) or little hearts (Romance) along the top. */
 @Composable
 fun Garland(look: Look, modifier: Modifier = Modifier) {
-    val t = rememberInfiniteTransition(label = "garland")
-    val twState = t.animateFloat(0f, 1f, infiniteRepeatable(tween(2400), RepeatMode.Reverse), label = "tw")
+    val level by app.sideline.tv.data.Smooth.deco.collectAsState()
+    if (level == app.sideline.tv.data.Smooth.Deco.OFF) return
+    // Full: the lights twinkle (10 times a second, paused while the remote is pressed). Gentle: they stay lit.
+    val twState = remember { androidx.compose.runtime.mutableFloatStateOf(0.5f) }
+    if (level == app.sideline.tv.data.Smooth.Deco.FULL) SafeEffect(Unit) {
+        val start = System.currentTimeMillis()
+        while (true) {
+            delay(100)
+            if (!app.sideline.tv.data.Smooth.busy) {
+                val x = ((System.currentTimeMillis() - start) % 4800L) / 2400f
+                twState.floatValue = if (x <= 1f) x else 2f - x
+            }
+        }
+    }
     val colors = remember { listOf(Color(0xFFE8473F), Color(0xFFF2C14E), Color(0xFF4FB477), Color(0xFF5AA9E6), Color(0xFFF2F2EA)) }
-    Canvas(modifier.fillMaxWidth().height(22.dp)) {
-        val tw = twState.value
+    Canvas(modifier.fillMaxWidth().height(22.dp).graphicsLayer()) {
+        val tw = twState.floatValue
         drawLine(Color(0xFF2F4A3B).copy(alpha = if (look.kind == Cheesy.Kind.CHRISTMAS) 1f else 0f), Offset(0f, 3f), Offset(size.width, 3f), 3f)
         val n = 48
         for (i in 0 until n) {
@@ -179,9 +202,11 @@ fun askHide(f: Cheesy.Film) {
 }
 
 @Composable
-fun FilmPoster(f: Cheesy.Film, look: Look, modifier: Modifier = Modifier, badge: String? = null, meta: String? = null) {
-    val ratings by app.sideline.tv.data.Trakt.ratings.collectAsState()
-    val r = CheesyWatch.ornaments(ratings["movie:${f.id}"])
+fun FilmPoster(f: Cheesy.Film, look: Look, modifier: Modifier = Modifier, badge: String? = null, meta: String? = null, ornaments: Int? = null) {
+    val r = ornaments ?: run {
+        val ratings by app.sideline.tv.data.Trakt.ratings.collectAsState()
+        CheesyWatch.ornaments(ratings["movie:${f.id}"])
+    }
     PosterCard(
         f.title, f.poster, onClick = { openFilm(f) }, modifier = modifier,
         badge = badge, badgeColor = look.red, badgeTextColor = Color.White,

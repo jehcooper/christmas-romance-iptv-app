@@ -152,6 +152,8 @@ class Repository(private val prefs: Prefs) {
                 load(fromCache = true)
             }
             load(fromCache = false)
+            // The guide comes after the first screen is up (it's a big download and a big read).
+            kotlinx.coroutines.delay(4_000)
             FullGuide.load()
         }
     }

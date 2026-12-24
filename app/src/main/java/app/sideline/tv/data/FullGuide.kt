@@ -134,7 +134,8 @@ object FullGuide {
                         download(url, f)
                     }
                     _status.value = "Reading the TV guide…"
-                    parse(f, wanted, from, to, merged, allNames, allNow)
+                    // Reading the guide is the biggest job in the app: done at low priority so the screen stays smooth.
+                    kotlinx.coroutines.withContext(app.sideline.tv.data.Smooth.bg) { parse(f, wanted, from, to, merged, allNames, allNow) }
                 }
                 merged.values.forEach { it.sortBy { p -> p.start } }
                 programmes = merged
