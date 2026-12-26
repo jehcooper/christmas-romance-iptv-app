@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -245,6 +247,7 @@ fun FilmRow(title: String, look: Look, list: List<Cheesy.Film>, note: String? = 
 
 // ---------------- My Christmas / Romance Movies ----------------
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun CheesyMine(look: Look) {
     val k = look.kind
@@ -275,24 +278,33 @@ fun CheesyMine(look: Look) {
                     CheesyMessage(look, "Not connected yet", "Your watched list and ratings are kept on Trakt. Trakt is connected in Settings → Trakt.")
                 }
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(look.red.copy(alpha = 0.85f))
-                        .padding(horizontal = 28.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-                        Text("$word ${tally.year}", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = Serif)
-                        Stat("${tally.count}", "movies watched")
-                        Stat(hours?.let { "$it hrs" } ?: "…", "of ${if (k == Cheesy.Kind.CHRISTMAS) "Christmas cheer" else "romance"}")
-                        tally.favourite?.let { Stat(it.film.title, "favourite this year", small = true) }
-                        Text("Rated ${tally.rated}" + (if (tally.tvMovies > 0) " · TV movies: ${tally.tvMovies}" else "") +
-                            (if (tally.classics > 0) " · Classics: ${tally.classics}" else ""), color = Color.White.copy(alpha = 0.9f), fontSize = 15.sp)
-                    }
-                }
-                item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(start = 8.dp)) {
                         Text("Sort by", color = look.muted, fontSize = 16.sp)
                         Chip("Recently Watched", sort == 0, onClick = { sort = 0 })
                         Chip("Highest Rated", sort == 1, onClick = { sort = 1 })
                         Chip("A–Z", sort == 2, onClick = { sort = 2 })
                         Text("OK opens a movie · ≡ Menu removes it from this list", color = look.muted, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp))
+                    }
+                }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    // The year's tally: a compact card. Items wrap onto a second line instead of squeezing,
+                    // so no text can ever be crushed into a thin column.
+                    Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                        .background(look.red.copy(alpha = 0.55f)).padding(horizontal = 28.dp, vertical = 16.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(44.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("$word ${tally.year}", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = Serif,
+                                maxLines = 1, modifier = Modifier.align(Alignment.CenterVertically))
+                            Stat("${tally.count}", "movies watched")
+                            Stat("${tally.rated}", "rated")
+                            Stat(hours?.let { "$it hrs" } ?: "…", "of ${if (k == Cheesy.Kind.CHRISTMAS) "Christmas cheer" else "romance"}")
+                            tally.favourite?.let { Stat(it.film.title, "favourite this year", small = true) }
+                        }
+                        val extra = listOfNotNull(
+                            tally.tvMovies.takeIf { it > 0 }?.let { "TV movies: $it" },
+                            tally.classics.takeIf { it > 0 }?.let { "Classics: $it" },
+                        ).joinToString("  ·  ")
+                        if (extra.isNotEmpty()) Text(extra, color = Color.White.copy(alpha = 0.9f), fontSize = 16.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                     }
                 }
                 if (list.isEmpty() && token.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -319,8 +331,8 @@ fun askRemove(f: Cheesy.Film, word: String = "") {
 private fun Stat(big: String, label: String, small: Boolean = false) {
     Column {
         Text(big, color = Color(0xFFF6D98B), fontSize = if (small) 22.sp else 32.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, fontFamily = if (small) Serif else null, modifier = if (small) Modifier.width(260.dp) else Modifier)
-        Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            overflow = TextOverflow.Ellipsis, fontFamily = if (small) Serif else null, modifier = Modifier.widthIn(max = if (small) 360.dp else 220.dp))
+        Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
